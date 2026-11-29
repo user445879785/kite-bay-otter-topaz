@@ -3,7 +3,7 @@ import { ArrowLeftRight, X } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { loadScanImage } from "@/lib/habit-photos";
 import { comparability, compareScans, defaultPair, verdict } from "@/lib/aether/compare";
-import type { ScanRecord } from "@/lib/aether/scan-store";
+import { newestFirst, scanSlot, type ScanRecord } from "@/lib/aether/scan-store";
 import { cn } from "@/lib/utils";
 
 const KIND_LABEL: Record<string, string> = {
@@ -35,7 +35,10 @@ export function CompareSheet({
   scans: ScanRecord[];
   onClose: () => void;
 }) {
-  const initial = useMemo(() => defaultPair(scans), [scans]);
+  // A comparable pair if there is one; otherwise the two newest captures of
+  // the same position, so the screen opens on photographs (always fair to
+  // look at) with the reasons the figures are withheld, not on two blanks.
+  const initial = useMemo(() => defaultPair(scans) ?? newestSamePosition(scans), [scans]);
   const [left, setLeft] = useState<ScanRecord | null>(initial?.[0] ?? null);
   const [right, setRight] = useState<ScanRecord | null>(initial?.[1] ?? null);
   const [picking, setPicking] = useState<"left" | "right" | null>(null);
@@ -190,16 +193,19 @@ function Side({
   label: string;
   onPick: () => void;
 }) {
-  const [image, setImage] = useState<string | null>(null);
+  // undefined while loading, null once we know there is no photo.
+  const [image, setImage] = useState<string | null | undefined>(undefined);
 
   const id = scan?.id;
   useEffect(() => {
     let alive = true;
-    setImage(null);
+    setImage(undefined);
     if (!id) return;
-    void loadScanImage(id).then((url) => {
-      if (alive) setImage(url);
-    });
+    void loadScanImage(id)
+      .then((url) => {
+        if (alive) setImage(url ?? null);
+      })
+      .catch(() => alive && setImage(null));
     return () => {
       alive = false;
     };
@@ -216,7 +222,7 @@ function Side({
           <img src={image} alt={`${label} capture`} className="size-full object-cover" />
         ) : (
           <div className="grid size-full place-items-center text-[0.65rem] text-faint">
-            {scan ? "Loading…" : "Tap to pick"}
+            {!scan ? "Tap to pick" : image === undefined ? "Loading…" : "No photo on this phone"}
           </div>
         )}
       </div>
@@ -228,4 +234,16 @@ function Side({
       </div>
     </button>
   );
+}
+
+function newestSamePosition(scans: ScanRecord[]): [ScanRecord, ScanRecord] | null {
+  const key = (s: ScanRecord) => `${scanSlot(s)}${s.depth ? ":3d" : ""}${s.body ? ":body" : ""}`;
+  const seen = new Map<string, ScanRecord>();
+  for (const s of newestFirst(scans)) {
+    const k = key(s);
+    const newer = seen.get(k);
+    if (newer) return [s, newer];
+    seen.set(k, s);
+  }
+  return null;
 }

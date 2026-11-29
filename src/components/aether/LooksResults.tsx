@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronRight, RotateCcw, Triangle } from "lucide-react";
+import { PersonStanding, RotateCcw, Ruler, ScanFace, Triangle, UserRound, type LucideIcon } from "lucide-react";
 import { Area, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card } from "@/components/ui/card";
 import { Face3DView, type Face3DHandle } from "@/components/aether/Face3DView";
@@ -45,7 +45,7 @@ async function loadCylinder(id: string): Promise<{ c: Cylinder; eye: number } | 
   };
 }
 
-const GROUP_ICON: Record<Group, string> = { Face: "◠", "Side profile": "◖", Neck: "⌒", Posture: "⟂" };
+const GROUP_ICON: Record<Group, LucideIcon> = { Face: ScanFace, "Side profile": UserRound, Neck: Ruler, Posture: PersonStanding };
 const RANGES = [
   { label: "1W", ms: 7 * 864e5 },
   { label: "1M", ms: 30 * 864e5 },
@@ -161,7 +161,7 @@ export function LooksResults({
 
       <div>
         <h2 className="font-display text-3xl font-extrabold tracking-tight">Looks</h2>
-        <p className="text-sm text-accent">{first ? "Changes since your first scan" : "Your latest full scan"}</p>
+        <p className="text-sm text-accent-text">{first ? "Changes since your first scan" : latest ? "Your latest full scan" : "Measure your face, profile and neck in 3D"}</p>
         {latest && (
           <p className="mt-1 text-[0.7rem] leading-snug text-faint">
             {(() => {
@@ -178,11 +178,29 @@ export function LooksResults({
         <Card>
           <p className="text-sm text-muted">
             No full 3D scan yet. Set up your scan spot once, then run a full scan: face, both sides and neck.
+            It takes about two minutes and the voice guides every step.
           </p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSetup(true)}
+              className="h-10 rounded-full border border-border bg-surface-2 text-xs font-bold"
+            >
+              Set up scan spot
+            </button>
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={onScan}
+              className="h-10 rounded-full bg-accent text-xs font-bold text-accent-ink disabled:opacity-60"
+            >
+              {scanning ? "Scanning…" : "Start full scan"}
+            </button>
+          </div>
         </Card>
       ) : (
         <>
-          <Card className="relative h-[22rem] overflow-hidden p-0">
+          <Card className={cn("relative overflow-hidden p-0", mesh ? "h-[22rem]" : "h-28")}>
             {mesh ? (
               <Face3DView ref={viewer} mesh={mesh} heatmap={heatmap && !!first} cloud={cloud} />
             ) : (
@@ -190,7 +208,7 @@ export function LooksResults({
                 {meshNote ?? "Building your model…"}
               </div>
             )}
-            {first && (
+            {mesh && first && (
               <div className="pointer-events-none absolute left-3 top-3 space-y-2">
                 <button
                   type="button"
@@ -214,6 +232,8 @@ export function LooksResults({
                 )}
               </div>
             )}
+            {mesh && (
+            <>
             <div className="absolute right-3 top-3 flex flex-col gap-2">
               {(
                 [
@@ -242,6 +262,8 @@ export function LooksResults({
             >
               <RotateCcw className="size-3.5" /> Reset view
             </button>
+            </>
+            )}
           </Card>
 
           {(["Face", "Side profile", "Neck", "Posture"] as const).map((g) => {
@@ -249,20 +271,23 @@ export function LooksResults({
             if (!items.length && !(g === "Neck")) return null;
             return (
               <Card key={g} className="p-3">
-                <div className="flex gap-3">
-                  <div className="grid size-11 shrink-0 place-items-center rounded-full bg-surface-2 text-lg text-muted">
-                    {GROUP_ICON[g]}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 font-display text-base font-bold">{g}</div>
-                    {items.map((r) => (
-                      <MetricRow key={r.def.key} r={r} active={def?.key === r.def.key} onPick={() => setMetric(r.def.key)} />
-                    ))}
-                    {g === "Neck" && (
-                      <NeckTape active={def?.key === TAPE_DEF.key} onPick={() => setMetric(TAPE_DEF.key)} />
-                    )}
-                  </div>
+                <div className="mb-1 flex items-center gap-2.5 px-1">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-accent-text">
+                    {(() => {
+                      const Icon = GROUP_ICON[g];
+                      return <Icon className="size-4" />;
+                    })()}
+                  </span>
+                  <span className="font-display text-base font-bold">{g}</span>
                 </div>
+                <div className="divide-y divide-border/60">
+                  {items.map((r) => (
+                    <MetricRow key={r.def.key} r={r} active={def?.key === r.def.key} onPick={() => setMetric(r.def.key)} />
+                  ))}
+                </div>
+                {g === "Neck" && (
+                  <NeckTape active={def?.key === TAPE_DEF.key} onPick={() => setMetric(TAPE_DEF.key)} />
+                )}
               </Card>
             );
           })}
@@ -316,11 +341,11 @@ export function LooksResults({
                         contentStyle={{ background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: 12, fontSize: 12 }}
                         labelFormatter={(t: number) => new Date(t).toLocaleDateString()}
                         formatter={(v: number | number[], name: string) =>
-                          name === "band" && Array.isArray(v) ? [`${format(v[0]!, def)} – ${format(v[1]!, def)}`, "noise band"] : [format(v as number, def), "value"]
+                          name === "band" && Array.isArray(v) ? [`${format(v[0]!, def)} – ${format(v[1]!, def)}`, "noise band"] : [format(v as number, def), def.label]
                         }
                       />
                       <Area dataKey="band" stroke="none" fill="var(--color-accent)" fillOpacity={0.15} isAnimationActive={false} />
-                      <Line dataKey="v" stroke="var(--color-accent)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+                      <Line dataKey="v" stroke="var(--color-accent-text)" strokeWidth={2} dot={{ r: 3, fill: "var(--color-accent-text)" }} isAnimationActive={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -329,7 +354,7 @@ export function LooksResults({
             </Card>
           )}
 
-          {first && def && <BeforeAfter first={first} latest={latest} def={def} />}
+          {first && def && def.key !== TAPE_DEF.key && <BeforeAfter first={first} latest={latest} def={def} />}
 
           <ExportRaw scanId={latest.id} date={latest.date} />
         </>
@@ -380,27 +405,26 @@ function NeckTape({ active, onPick }: { active: boolean; onPick: () => void }) {
     toast.success(`Neck ${v.toFixed(1)} cm saved for today`);
   };
   return (
-    <div className="mt-1 border-t border-border pt-2">
-      <button type="button" onClick={onPick} className={cn("flex w-full items-center gap-2 rounded-lg py-1.5 text-left", active && "bg-surface-2/60")}>
+    <div className="mt-1 border-t border-border/60 pt-1">
+      <button type="button" onClick={onPick} aria-pressed={active} className={cn("flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left", active && "bg-surface-2/70")}>
         <span className="min-w-0 flex-1">
-          <span className="block text-[0.85rem] leading-tight">Neck (tape)</span>
+          <span className="block text-[0.85rem] font-semibold leading-tight">Neck (tape)</span>
           <span className="mt-0.5 inline-block rounded-full bg-surface-2 px-1.5 py-px text-[0.55rem] font-bold text-muted">Tape</span>
         </span>
-        <span className="tabular w-[5.2rem] shrink-0 text-right text-sm font-bold">
+        <span className="tabular shrink-0 text-right text-sm font-bold leading-tight">
           {latest ? `${latest.value.toFixed(1)} cm` : "—"}
           {latest && <span className="block text-[0.6rem] font-semibold text-faint">{latest.date}</span>}
         </span>
         <span
           className={cn(
-            "tabular flex w-[4.8rem] shrink-0 items-center justify-end gap-1 text-[0.7rem] font-bold",
+            "tabular flex w-[4.4rem] shrink-0 items-center justify-end gap-1 text-right text-[0.7rem] font-bold leading-tight",
             delta == null || within ? "text-muted" : delta > 0 ? "text-emerald-400" : "text-red-400",
           )}
         >
-          {delta == null ? (latest ? "first" : "") : within ? "within noise" : `${delta > 0 ? "+" : ""}${delta.toFixed(1)} cm`}
+          {delta == null ? (latest ? "first" : "") : within ? "no real change" : `${delta > 0 ? "+" : ""}${delta.toFixed(1)} cm`}
         </span>
-        <ChevronRight className="size-4 shrink-0 text-faint" />
       </button>
-      <div className="mt-1 flex gap-2">
+      <div className="mt-1 flex gap-2 px-1">
         <input
           inputMode="decimal"
           value={draft}
@@ -467,13 +491,19 @@ function Steps({
   const steps = [
     { n: 1, label: "Setup", go: onSetup },
     { n: 2, label: scanning ? "Scanning…" : "Scan", go: onScan },
-    { n: 3, label: "Results", go: () => {} },
+    { n: 3, label: "Results", go: undefined },
   ] as const;
   return (
     <div className="flex items-start justify-between px-4 pt-1">
       {steps.map((s, i) => (
         <div key={s.n} className="flex flex-1 items-start">
-          <button type="button" onClick={s.go} disabled={s.n === 2 && scanning} className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={s.go}
+            disabled={(s.n === 2 && scanning) || s.n === 3}
+            aria-current={s.n === active ? "step" : undefined}
+            className="flex flex-col items-center gap-1 disabled:cursor-default"
+          >
             <span
               className={cn(
                 "grid size-9 place-items-center rounded-full border-2 text-sm font-bold",
@@ -498,15 +528,16 @@ function MetricRow({ r, active, onPick }: { r: Row; active: boolean; onPick: () 
     <button
       type="button"
       onClick={onPick}
-      className={cn("flex w-full items-center gap-2 rounded-lg py-1.5 text-left", active && "bg-surface-2/60")}
+      aria-pressed={active}
+      className={cn("flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left", active && "bg-surface-2/70")}
     >
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[0.85rem] leading-tight">{d.label}</span>
+        <span className="block text-[0.85rem] font-semibold leading-tight">{d.label}</span>
         <span className="mt-0.5 inline-block rounded-full bg-surface-2 px-1.5 py-px text-[0.55rem] font-bold text-muted">
           {r.tag}
         </span>
       </span>
-      <span className="tabular w-[5.2rem] shrink-0 text-right text-sm font-bold leading-tight">
+      <span className="tabular shrink-0 text-right text-sm font-bold leading-tight">
         {format(r.now.v, d)}
         {r.now.e != null && (
           <span className="block text-[0.6rem] font-semibold text-faint">
@@ -515,11 +546,11 @@ function MetricRow({ r, active, onPick }: { r: Row; active: boolean; onPick: () 
           </span>
         )}
       </span>
-      <span className={cn("tabular flex w-[4.8rem] shrink-0 items-center justify-end gap-1 text-[0.7rem] font-bold", colour)}>
+      <span className={cn("tabular flex w-[4.4rem] shrink-0 items-center justify-end gap-1 text-right text-[0.7rem] font-bold leading-tight", colour)}>
         {r.delta == null ? (
           <span className="text-faint">first scan</span>
         ) : r.withinNoise ? (
-          <span>within noise</span>
+          <span className="font-semibold">no real change</span>
         ) : (
           <>
             <Triangle className={cn("size-2.5 fill-current", r.delta < 0 && "rotate-180")} />
@@ -529,7 +560,6 @@ function MetricRow({ r, active, onPick }: { r: Row; active: boolean; onPick: () 
           </>
         )}
       </span>
-      <ChevronRight className="size-4 shrink-0 text-faint" />
     </button>
   );
 }
@@ -567,7 +597,9 @@ function BeforeAfter({ first, latest, def }: { first: ScanRecord; latest: ScanRe
               {url ? (
                 <img src={url as string} alt="" className="h-20 w-16 shrink-0 rounded-lg object-cover" />
               ) : (
-                <div className="h-20 w-16 shrink-0 rounded-lg bg-surface-2" />
+                <div className="grid h-20 w-16 shrink-0 place-items-center rounded-lg bg-surface-2">
+                  <ScanFace className="size-5 text-faint" />
+                </div>
               )}
               <div className="min-w-0">
                 <div className="text-[0.65rem] text-muted">{label as string}</div>

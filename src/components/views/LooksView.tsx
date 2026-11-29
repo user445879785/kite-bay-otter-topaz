@@ -12,7 +12,7 @@ import { leftRightDiffPct, type Segment } from "@/lib/aether/body3d";
 import { LooksResults } from "@/components/aether/LooksResults";
 import type { AssistAudio } from "@/lib/aether/assist-audio";
 import { symmetryPercent } from "@/lib/aether/harmony";
-import { deleteScanImage } from "@/lib/habit-photos";
+import { deleteScanImage, loadScanImage } from "@/lib/habit-photos";
 import { agoLabel } from "@/lib/last-time";
 import { getLocalDateKey } from "@/lib/soma";
 import { useSoma } from "@/lib/store";
@@ -60,6 +60,12 @@ const SLOTS: { slot: string; label: string }[] = [
 ];
 
 function scanLabel(sc: ScanRecord): string {
+  // 3D and LiDAR scans are filed under a face slot for the calendar, but in a
+  // list they are a different kind of capture and have to say so.
+  if (sc.body) return sc.body.mode === "side" ? "Body side · LiDAR" : "Body front · LiDAR";
+  if (sc.depth?.sweep?.full) return "3D full scan";
+  if (sc.depth?.sweep) return "3D face sweep";
+  if (sc.depth) return "3D quick front";
   if (sc.kind === "face_side") return sc.side === "left" ? "Profile L" : "Profile R";
   return KIND_LABEL[sc.kind] ?? sc.kind;
 }
@@ -165,9 +171,22 @@ export function LooksView() {
   const today = getLocalDateKey(new Date());
   const rows = useMemo(() => newestFirst(scans), [scans]);
   const shown = useMemo(() => rows.filter((x) => matchesFilter(x, filter)), [rows, filter]);
-  const latest = useMemo(() => latestByKind(scans), [scans]);
+  // A 3D scan is stored as a Front capture, but only carries a 2D reading
+  // when its colour frame was measured too. One without must not stand in
+  // for the newest front photo, or the card reads "no front capture yet"
+  // with a list of front captures right under it.
+  const latest = useMemo(() => latestByKind(scans.filter((x) => x.face || (!x.depth && !x.body))), [scans]);
   const trend = useMemo(() => evennessTrend(scans), [scans]);
-  const front = latest.get("face_front_true");
+  // The headline is the newest front that passed its gates: a tilted or
+  // smiling frame is not a reading, and putting it in 6xl type says it is.
+  // A newer gated one is still mentioned under it.
+  const newestFront = latest.get("face_front_true");
+  const front = useMemo(
+    () =>
+      newestFirst(scans).find((x) => x.kind === "face_front_true" && x.face?.gates.ok) ?? newestFront,
+    [scans, newestFront],
+  );
+  const newerGated = newestFront && front && newestFront.id !== front.id && !newestFront.face?.gates.ok ? newestFront : null;
   const stale = useMemo(() => scans.filter(needsReanalysis), [scans]);
   const refiled = stale.some((x) => x.analyzer === "refiled");
 
@@ -321,6 +340,13 @@ export function LooksView() {
             {!front.face.gates.ok && (
               <p className="mt-1 text-[0.68rem] font-bold text-warn">
                 This one did not pass its gates — {front.face.gates.reasons[0]}
+              </p>
+            )}
+            {newerGated?.face && (
+              <p className="mt-1 text-[0.68rem] text-faint">
+                A newer front from {agoLabel(newerGated.date, today)} ({symmetryPercent(newerGated.face.alpha)}%) did
+                not pass its gates — {newerGated.face.gates.reasons[0]?.replace(/ —.*$/, "").toLowerCase()} — so
+                it is not used here.
               </p>
             )}
             {change != null && (
@@ -524,37 +550,14 @@ export function LooksView() {
             return { text: label, value: sc?.face ? `${symmetryPercent(sc.face.alpha)}%` : sc ? "photo" : "—" };
           }),
         })}>
-        <div className="grid grid-cols-4 gap-2">
-          {SLOTS.map(({ slot: k, label }) => {
-            const sc = latest.get(k);
-            return (
-              <button
-                key={k}
-                type="button"
-                disabled={!sc}
-                onClick={() => sc && setOpen(sc)}
-                className={cn(
-                  "rounded-2xl border p-2.5 text-left",
-                  sc ? "border-border bg-surface" : "border-dashed border-border bg-transparent",
-                )}
-              >
-                <div className="text-[0.55rem] font-bold uppercase tracking-wider text-faint">
-                  {label}
-                </div>
-                <div className="tabular font-display text-lg font-extrabold">
-                  {sc?.face ? `${symmetryPercent(sc.face.alpha)}%` : "—"}
-                </div>
-                {/* Profile shots also carry the neck angle, which is the number
-                    the neck and posture work is meant to move. */}
-                {sc?.posture?.cvaEst != null && (
-                  <div className="tabular text-[0.65rem] font-bold text-faint">
-                    neck {sc.posture.cvaEst.toFixed(1)}°
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <Card>
+          <CardTitle>Latest in each position</CardTitle>
+          <div className="grid grid-cols-4 gap-2">
+            {SLOTS.map(({ slot: k, label }) => (
+              <SlotTile key={k} label={label} scan={latest.get(k) ?? null} onOpen={setOpen} />
+            ))}
+          </div>
+        </Card>
         </Sized>
       )}
 
@@ -570,7 +573,7 @@ export function LooksView() {
       <Card>
         <div className="mb-2 flex items-center justify-between gap-2">
           <CardTitle className="mb-0">
-            {rows.length ? `${rows.length} captures` : "Nothing captured"}
+            {rows.length ? `${rows.length} ${rows.length === 1 ? "capture" : "captures"}` : "Nothing captured"}
           </CardTitle>
           {/* The only question anyone opens this tab with is what changed, and
               until now the tab could only say what you are today. */}
@@ -639,11 +642,17 @@ export function LooksView() {
                       {sc.date}
                       {sc.face ? ` · ${symmetryPercent(sc.face.alpha)}% symmetry` : ""}
                       {sc.posture?.cvaEst != null ? ` · neck ${sc.posture.cvaEst.toFixed(1)}°` : ""}
-                      {sc.depth?.raw
-                        ? ` · 3D ${sc.depth.raw.rmsMm.toFixed(2)} mm`
-                        : sc.depth?.symmetryRmsMm != null
-                          ? ` · 3D mesh ${sc.depth.symmetryRmsMm.toFixed(2)} mm`
-                          : ""}
+                      {sc.depth?.sweep?.symmetry
+                        ? ` · asymmetry ${sc.depth.sweep.symmetry.rmsMm.toFixed(2)} mm`
+                        : sc.depth?.raw
+                          ? ` · 3D ${sc.depth.raw.rmsMm.toFixed(2)} mm`
+                          : sc.depth?.symmetryRmsMm != null
+                            ? ` · 3D mesh ${sc.depth.symmetryRmsMm.toFixed(2)} mm`
+                            : ""}
+                      {sc.depth?.sweep?.full?.neckLeanDeg != null ? ` · lean ${sc.depth.sweep.full.neckLeanDeg.toFixed(1)}°` : ""}
+                      {sc.body?.mode === "front" && sc.body.metrics.segments.shoulderWidth
+                        ? ` · shoulders ${sc.body.metrics.segments.shoulderWidth.mm.toFixed(0)} mm`
+                        : ""}
                     </div>
                   </div>
                   <ChevronRight className="size-4 shrink-0 text-faint" />
@@ -658,14 +667,14 @@ export function LooksView() {
       <Sized
         key="note"
         glance={{
-          label: "What the mesh is",
+          label: "How to read these",
           short: "Note",
-          lines: [{ text: "Monocular depth, not TrueDepth" }, { text: "Ratios are 2D, pose-dependent" }],
+          lines: [{ text: "Photo %: 2D, depends on pose" }, { text: "3D mm: measured by Face ID" }],
         }}
       >
       <p className="px-1 text-center text-[0.7rem] leading-relaxed text-faint">
-        The mesh is MediaPipe&apos;s monocular depth, not Face ID or TrueDepth. Ratios are 2D
-        heuristics on the pose you took, not skeletal cephalometrics.
+        Photo figures (%) come from landmarks on a 2D photo and depend on the pose you took. 3D
+        figures (mm) are measured by the Face ID camera&apos;s depth and are the ones to track.
       </p>
       </Sized>
 
@@ -697,7 +706,7 @@ export function LooksView() {
 function LoadingSheet({ label }: { label: string }) {
   return (
     <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-bg">
-      <ScanFace className="size-8 animate-pulse text-accent" />
+      <ScanFace className="size-8 animate-pulse text-accent-text" />
       <p className="text-xs text-muted">{label}</p>
     </div>
   );
@@ -716,23 +725,23 @@ function SweepMetrics({ d, prev }: { d: NonNullable<ScanRecord["depth"]>; prev: 
   const p = prev?.sweep;
   /** The change against the previous sweep — the real test of repeatability. */
   const vs = (now: number | null | undefined, before: number | null | undefined, digits = 1) =>
-    now != null && before != null ? ` (${now - before >= 0 ? "+" : ""}${(now - before).toFixed(digits)} vs last)` : "";
+    now != null && before != null ? `${now - before >= 0 ? "+" : ""}${(now - before).toFixed(digits)} vs last` : undefined;
   const pm = (v: number | null | undefined, e: number | null | undefined, digits: number) =>
     v == null ? "—" : `${v.toFixed(digits)}${e != null ? ` ± ${e.toFixed(digits)}` : ""} mm`;
   const cell = s.cellNoiseMm;
   const ch = d.changeVsFirst;
   return (
     <div className="mb-3 space-y-2">
-      <div className="text-[0.6rem] font-bold uppercase tracking-wider text-accent">Latest sweep</div>
+      <div className="text-[0.6rem] font-bold uppercase tracking-wider text-accent-text">Latest sweep</div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-        <Metric label="Asymmetry · 3D" value={pm(s.symmetry?.rmsMm, s.symmetryNoiseMm, 2) + vs(s.symmetry?.rmsMm, p?.symmetry?.rmsMm, 2)} />
+        <Metric label="Asymmetry · 3D" value={pm(s.symmetry?.rmsMm, s.symmetryNoiseMm, 2)} sub={vs(s.symmetry?.rmsMm, p?.symmetry?.rmsMm, 2)} />
         <Metric
           label="Fuller side (up / mid / low)"
           value={s.symmetry ? (["upper", "middle", "lower"] as const).map((k) => side(s.symmetry!.leftMinusRightMm[k])).join(" / ") : "—"}
         />
-        <Metric label="Cheek width" value={pm(s.cheekWidthMm, cell, 1) + vs(s.cheekWidthMm, p?.cheekWidthMm)} />
-        <Metric label="Jaw width" value={pm(s.jawWidthMm, cell, 1) + vs(s.jawWidthMm, p?.jawWidthMm)} />
-        <Metric label="Chin behind nose tip" value={pm(s.chinBehindNoseMm, cell, 1) + vs(s.chinBehindNoseMm, p?.chinBehindNoseMm)} />
+        <Metric label="Cheek width" value={pm(s.cheekWidthMm, cell, 1)} sub={vs(s.cheekWidthMm, p?.cheekWidthMm)} />
+        <Metric label="Jaw width" value={pm(s.jawWidthMm, cell, 1)} sub={vs(s.jawWidthMm, p?.jawWidthMm)} />
+        <Metric label="Chin behind nose tip" value={pm(s.chinBehindNoseMm, cell, 1)} sub={vs(s.chinBehindNoseMm, p?.chinBehindNoseMm)} />
         <Metric label="Surface noise" value={cell == null ? "—" : `${cell.toFixed(2)} mm`} />
         <Metric label="Coverage" value={`${Math.round(s.coverage * 100)}% · ring ${Math.round(s.sweepCoverage * 100)}%`} />
         {d.refine && (
@@ -821,7 +830,7 @@ function sideCore(label: string, st: NonNullable<Full["sides"]>["right"]): strin
 
 function FullMetrics({ f, prev }: { f: Full; prev: Full | null }) {
   const vs = (now: number | null, before: number | null | undefined, digits = 1) =>
-    now != null && before != null ? ` (${now - before >= 0 ? "+" : ""}${(now - before).toFixed(digits)} vs last)` : "";
+    now != null && before != null ? `${now - before >= 0 ? "+" : ""}${(now - before).toFixed(digits)} vs last` : undefined;
   const deg = (v: number | null, e?: number | null) =>
     v == null ? "—" : `${v.toFixed(1)}°${e != null ? ` ± ${e.toFixed(1)}` : ""}`;
   const mm0 = (v: number | null, e?: number | null) =>
@@ -829,10 +838,10 @@ function FullMetrics({ f, prev }: { f: Full; prev: Full | null }) {
 
   return (
     <>
-      <div className="col-span-2 mt-1 text-[0.6rem] font-bold uppercase tracking-wider text-accent">Profile & neck</div>
-      <Metric label="Chin–neck angle" value={deg(f.chinNeckDeg, f.chinNeckNoiseDeg) + vs(f.chinNeckDeg, prev?.chinNeckDeg)} />
+      <div className="col-span-2 mt-1 text-[0.6rem] font-bold uppercase tracking-wider text-accent-text">Profile & neck</div>
+      <Metric label="Chin–neck angle" value={deg(f.chinNeckDeg, f.chinNeckNoiseDeg)} sub={vs(f.chinNeckDeg, prev?.chinNeckDeg)} />
       <Metric label="Under-chin length" value={mm0(f.underChinMm)} />
-      <Metric label="Neck width" value={mm0(f.neckWidthMm, f.neckWidthNoiseMm) + vs(f.neckWidthMm, prev?.neckWidthMm, 0)} />
+      <Metric label="Neck width" value={mm0(f.neckWidthMm, f.neckWidthNoiseMm)} sub={vs(f.neckWidthMm, prev?.neckWidthMm, 0)} />
       <Metric label={f.neckDepthPartial ? "Neck depth (partial)" : "Neck depth"} value={mm0(f.neckDepthMm)} />
       <Metric
         label="Neck ≈ tape"
@@ -845,7 +854,7 @@ function FullMetrics({ f, prev }: { f: Full; prev: Full | null }) {
         }
       />
       <Metric label="Neck / cheek · jaw" value={`${f.neckToCheek?.toFixed(2) ?? "—"} · ${f.neckToJaw?.toFixed(2) ?? "—"}`} />
-      <div className="col-span-2 mt-1 text-[0.6rem] font-bold uppercase tracking-wider text-accent">Posture (vs gravity)</div>
+      <div className="col-span-2 mt-1 text-[0.6rem] font-bold uppercase tracking-wider text-accent-text">Posture (vs gravity)</div>
       <Metric label="Neck lean forward" value={deg(f.neckLeanDeg)} />
       <Metric label="Head tipped forward" value={deg(f.headPitchDeg)} />
       <Metric label="Reached below chin" value={mm0(f.reachBelowChinMm)} />
@@ -881,12 +890,62 @@ function pct(l: Segment | null, r: Segment | null): string {
   return d == null ? "—" : `${d > 0 ? "+" : ""}${d.toFixed(1)}%`;
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="min-w-0">
-      <div className="truncate text-[0.6rem] font-bold uppercase tracking-wider text-faint">{label}</div>
+      <div className="truncate text-[0.6rem] font-bold uppercase tracking-wider text-faint" title={label}>{label}</div>
       <div className="tabular font-bold">{value}</div>
+      {sub ? <div className="tabular text-[0.62rem] font-semibold text-faint">{sub}</div> : null}
     </div>
+  );
+}
+
+/**
+ * One gallery slot: the newest photo in that position, its reading over it.
+ * The photo loads from IndexedDB; a slot with no photo (restored backup, a
+ * 3D-only scan) falls back to the figure alone.
+ */
+function SlotTile({ label, scan, onOpen }: { label: string; scan: ScanRecord | null; onOpen: (s: ScanRecord) => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const id = scan?.id ?? null;
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    if (id) void loadScanImage(id).then((u) => live && setUrl(u)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return (
+    <button
+      type="button"
+      disabled={!scan}
+      onClick={() => scan && onOpen(scan)}
+      aria-label={scan ? `Open ${label}` : `${label}: no capture yet`}
+      className={cn(
+        "relative aspect-[3/4] overflow-hidden rounded-2xl border text-left",
+        scan ? "border-border bg-surface-2" : "border-dashed border-border bg-transparent",
+      )}
+    >
+      {url && <img src={url} alt="" className="absolute inset-0 size-full object-cover" />}
+      {url && <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />}
+      {!url && (
+        <ScanFace className={cn("absolute left-1/2 top-[38%] size-6 -translate-x-1/2 -translate-y-1/2", scan ? "text-muted" : "text-faint/50")} />
+      )}
+      <div className={cn("absolute inset-x-0 bottom-0 p-1.5", url && "text-white")}>
+        <div className={cn("text-[0.52rem] font-bold uppercase tracking-wider", url ? "text-white/75" : "text-faint")}>{label}</div>
+        <div className={cn("tabular font-display text-sm font-extrabold leading-tight", scan?.face && !scan.face.gates.ok && "text-warn")}>
+          {scan?.face ? `${symmetryPercent(scan.face.alpha)}%` : scan ? "photo" : "—"}
+        </div>
+        {/* Profile shots also carry the neck angle, which is the number the
+            neck and posture work is meant to move. */}
+        {scan?.posture?.cvaEst != null && (
+          <div className={cn("tabular text-[0.58rem] font-bold", url ? "text-white/75" : "text-faint")}>
+            neck {scan.posture.cvaEst.toFixed(1)}°
+          </div>
+        )}
+      </div>
+    </button>
   );
 }
 

@@ -7,6 +7,7 @@ import {
   distinctiveness, distinctivenessLabel, harmonySummary, regionPercent, symmetryPercent,
 } from "@/lib/aether/harmony";
 import { finding } from "@/lib/aether/evidence";
+import { METRICS, format } from "@/lib/aether/results";
 import { cn } from "@/lib/utils";
 
 /**
@@ -160,8 +161,10 @@ export function FaceFileSheet({
 
         <StoryNumbers scan={scan} prev={prev} />
 
+        {scan.depth?.sweep && <SweepCard sweep={scan.depth.sweep} />}
+
         {!face ? (
-          !scan.posture && (
+          !scan.posture && !scan.depth?.sweep && (
             <Card>
               <p className="text-xs text-faint">This capture has no face analysis.</p>
             </Card>
@@ -502,6 +505,8 @@ export function FaceFileSheet({
 }
 
 function positionLabel(scan: ScanRecord): string {
+  if (scan.body) return scan.body.mode === "side" ? "Body side · LiDAR" : "Body front · LiDAR";
+  if (scan.depth?.sweep?.full) return "3D full scan";
   const base =
     scan.kind === "face_side"
       ? scan.side === "left" ? "Side L" : "Side R"
@@ -550,6 +555,41 @@ function StoryNumbers({ scan, prev }: { scan: ScanRecord; prev: ScanRecord | nul
         })}
       </div>
       {prev && <p className="mt-2 text-[0.65rem] text-faint">Change since {prev.date}.</p>}
+    </Card>
+  );
+}
+
+/**
+ * A 3D sweep's own numbers, read through the same definitions the Results
+ * page uses, so a scan opened from the list says what it measured instead of
+ * only that it has no 2D face analysis.
+ */
+function SweepCard({ sweep }: { sweep: NonNullable<NonNullable<ScanRecord["depth"]>["sweep"]> }) {
+  const readings = METRICS.map((def) => ({ def, rd: def.read(sweep) })).filter((x) => x.rd);
+  if (!readings.length) return null;
+  return (
+    <Card>
+      <CardTitle>
+        <span>3D measurements</span>
+        <span className="text-[0.6rem] font-bold text-faint">
+          {Math.round(sweep.coverage * 100)}% coverage
+        </span>
+      </CardTitle>
+      <div className="grid grid-cols-2 gap-2">
+        {readings.map(({ def, rd }) => (
+          <div key={def.key} className="min-w-0 rounded-xl border border-border bg-surface-2 p-2.5">
+            <div className="truncate text-[0.55rem] font-bold uppercase tracking-wider text-faint">{def.label}</div>
+            <div className="tabular font-display text-lg font-extrabold leading-tight">{format(rd!.v, def)}</div>
+            {rd!.e != null && (
+              <div className="tabular text-[0.6rem] font-semibold text-faint">± {rd!.e.toFixed(def.digits)}</div>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[0.68rem] leading-snug text-faint">
+        Measured in real millimetres by the Face ID camera&apos;s depth. Each ± is this scan&apos;s own
+        noise; a change smaller than it is not a change.
+      </p>
     </Card>
   );
 }
