@@ -226,6 +226,8 @@ export function ScanSheet({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0);
   const [burstPct, setBurstPct] = useState(0);
   const [hud, setHud] = useState<Quality | null>(null);
+  /** True once the latest frame had a face, so its light reading is real. */
+  const [faceLit, setFaceLit] = useState(false);
   const [square, setSquare] = useState<FaceSquare | null>(null);
   /** The visible preview: every camera frame drawn cropped, see the effect below. */
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -615,6 +617,7 @@ export function ScanSheet({ onClose }: { onClose: () => void }) {
             smile: 0, hasFace: true,
           });
           const readyHere = q.ready && turn.turned === sideStep.side;
+          setFaceLit(true);
           setHud({ ...q, ready: readyHere });
           setDist(null);
           const g = guide({
@@ -639,6 +642,9 @@ export function ScanSheet({ onClose }: { onClose: () => void }) {
           // Inside the grace window this is a blink in the model, not a face
           // that has left. Leave the HUD and the hold streak where they are.
           if (Date.now() - lastFaceAt.current < FACE_GRACE_MS) return;
+          // No face means no light reading either: the score below is zero
+          // because nothing was measured, not because the room is dark.
+          setFaceLit(false);
           setHud(
             scoreCapture({
               kind, yawDeg: 0, rollDeg: 0, pitchDeg: 0,
@@ -681,6 +687,7 @@ export function ScanSheet({ onClose }: { onClose: () => void }) {
         // the shutter never fires from a different spot than last time.
         const cue = distanceCue(irisSize(pts, small.width, small.height), liveRefs.current.baseline);
         const readyHere = q.ready && (!cue || cue.cue === "ok");
+        setFaceLit(true);
         setHud({ ...q, ready: readyHere });
         setDist(cue);
         // One instruction per frame, played as sound: rate for distance to
@@ -1260,7 +1267,7 @@ export function ScanSheet({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {hud && hud.lighting < 0.5 && !settings.flash && (
+        {hud && faceLit && hud.lighting < 0.5 && !settings.flash && (
           <button
             type="button"
             onClick={() => patchSettings({ flash: true })}

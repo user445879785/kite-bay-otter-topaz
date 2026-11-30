@@ -13,7 +13,7 @@
  * "+2.1% symmetry" that means the head was turned four degrees further.
  */
 
-import { scanSlot, type ScanRecord } from "./scan-store.ts";
+import { hasSymmetry, scanSlot, type ScanRecord } from "./scan-store.ts";
 
 /** Beyond this much difference in head angle the readings are not the same measurement. */
 export const MAX_POSE_DELTA_DEG = 4;
@@ -116,7 +116,7 @@ export const METRICS: MetricDef[] = [
     better: "up",
     // alpha is a Procrustes distance: smaller is more symmetric. The published
     // figure is the percentage, computed the same way the Looks tab does it.
-    read: (s) => (s.face ? Math.max(0, Math.min(100, 100 - s.face.alpha * 100)) : null),
+    read: (s) => (s.face && hasSymmetry(s) ? Math.max(0, Math.min(100, 100 - s.face.alpha * 100)) : null),
   },
   {
     id: "underEye",

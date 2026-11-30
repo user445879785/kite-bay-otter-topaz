@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { loadScanImage } from "@/lib/habit-photos";
-import { evennessOf, storyOf, type ScanRecord } from "@/lib/aether/scan-store";
+import { evennessOf, hasSymmetry, storyOf, type ScanRecord } from "@/lib/aether/scan-store";
 import {
   distinctiveness, distinctivenessLabel, harmonySummary, regionPercent, symmetryPercent,
 } from "@/lib/aether/harmony";
 import { finding } from "@/lib/aether/evidence";
+import { tiltShown } from "@/lib/aether/analyzeFace";
 import { METRICS, format } from "@/lib/aether/results";
 import { cn } from "@/lib/utils";
 
@@ -199,6 +200,16 @@ export function FaceFileSheet({
               </Card>
             )}
 
+            {!hasSymmetry(scan) ? (
+              <Card>
+                <CardTitle>Symmetry</CardTitle>
+                <p className="text-xs leading-snug text-muted">
+                  Not measured on a turned head. Symmetry mirrors one half of the face onto the other,
+                  and at 45° or in profile the far half is foreshortened or hidden — the figure would
+                  mostly be the head turn. Use a front capture or a 3D scan for symmetry.
+                </p>
+              </Card>
+            ) : (
             <Card>
               <CardTitle>
                 <span>Symmetry</span>
@@ -243,6 +254,7 @@ export function FaceFileSheet({
                 attractiveness at all once averageness was accounted for.
               </p>
             </Card>
+            )}
 
             {scan.skin && (
               <Card>
@@ -416,6 +428,7 @@ export function FaceFileSheet({
               )}
             </Card>
 
+            {hasSymmetry(scan) && (<>
             <Card>
               <CardTitle>By region</CardTitle>
               <div className="space-y-1.5">
@@ -460,14 +473,15 @@ export function FaceFileSheet({
                 ))}
               </div>
             </Card>
+            </>)}
 
             {p && (
               <Card>
                 <CardTitle>Proportions</CardTitle>
                 <div className="space-y-1 text-xs">
                   {([
-                    ["Canthal tilt L / R", `${p.canthalTiltL.toFixed(1)}° / ${p.canthalTiltR.toFixed(1)}°`],
-                    ["Canthal tilt difference", `${p.canthalTiltAsym.toFixed(1)}°`],
+                    ["Canthal tilt L / R", `${tiltShown(p.canthalTiltL).toFixed(1)}° / ${tiltShown(p.canthalTiltR).toFixed(1)}°`],
+                    ["Canthal tilt difference", `${Math.abs(tiltShown(p.canthalTiltL) - tiltShown(p.canthalTiltR)).toFixed(1)}°`],
                     ["Intercanthal ÷ palpebral", p.intercanthalOverPalpebral.toFixed(2)],
                     ["Midface ÷ lower third", p.midfaceOverLower.toFixed(2)],
                     ["Mouth ÷ intercanthal", p.mouthOverIntercanthal.toFixed(2)],
@@ -528,8 +542,8 @@ function StoryNumbers({ scan, prev }: { scan: ScanRecord; prev: ScanRecord | nul
     rows.push({ label, now, before: b == null || !Number.isFinite(b) ? null : b, unit, digits });
   };
   add("Neck angle", (s) => s.posture?.cvaEst, "°", 1);
-  add("Symmetry", (s) => (s.face ? symmetryPercent(s.face.alpha) : null), "%", 0);
-  add("3D asymmetry", (s) => s.depth?.raw?.rmsMm ?? s.depth?.symmetryRmsMm, " mm", 2);
+  add("Symmetry", (s) => (hasSymmetry(s) ? symmetryPercent(s.face!.alpha) : null), "%", 1);
+  add("3D asymmetry", (s) => s.depth?.sweep?.symmetry?.rmsMm ?? s.depth?.raw?.rmsMm ?? s.depth?.symmetryRmsMm, " mm", 2);
   add("Face width", (s) => s.depth?.faceWidthMm, " mm", 1);
   if (!rows.length) return null;
   return (

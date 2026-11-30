@@ -199,6 +199,18 @@ export function misfiledAs(scan: ScanRecord): { kind: "face_oblique" | "face_sid
   return { kind: yaw < 45 ? "face_oblique" : "face_side", ...(side ? { side } : {}) };
 }
 
+/**
+ * Whether a capture's left-right symmetry figure means anything.
+ *
+ * Symmetry mirrors one half of the face onto the other, which needs both
+ * halves in view, square on. At 45° the far half is foreshortened and in a
+ * profile it is hidden, so the figure is mostly the head turn — shown, it
+ * reads as a score for a face it never measured.
+ */
+export function hasSymmetry(scan: Pick<ScanRecord, "kind" | "face">): boolean {
+  return !!scan.face && (scan.kind === "face_front_true" || scan.kind === "face_front_nhp");
+}
+
 /** True when this scan was measured by an older analyser and should be re-measured. */
 export function needsReanalysis(scan: ScanRecord): boolean {
   if (scan.body) return false; // a LiDAR scan has no photo analysis to redo

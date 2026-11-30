@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { SwipeRow } from "@/components/SwipeRow";
-import { bodyKey, cloudKey, cylKey, depthGridKey, latestByKind, meshKey, misfiledAs, needsReanalysis, newestFirst, evennessTrend, matchesFilter, SCAN_FILTERS, type ScanFilter, type ScanRecord } from "@/lib/aether/scan-store";
+import { bodyKey, cloudKey, hasSymmetry, cylKey, depthGridKey, latestByKind, meshKey, misfiledAs, needsReanalysis, newestFirst, evennessTrend, matchesFilter, SCAN_FILTERS, type ScanFilter, type ScanRecord } from "@/lib/aether/scan-store";
 import { trueDepthAvailable } from "@/lib/native/face-depth";
 import { bodyScanAvailable, type BodyScanMode } from "@/lib/native/body-depth";
 import { leftRightDiffPct, type Segment } from "@/lib/aether/body3d";
@@ -546,15 +546,16 @@ export function LooksView() {
           label: "Captures",
           short: "Slots",
           lines: SLOTS.map(({ slot, label }) => {
-            const sc = latest.get(slot);
-            return { text: label, value: sc?.face ? `${symmetryPercent(sc.face.alpha)}%` : sc ? "photo" : "—" };
+            const sc = slot === "face_front_true" ? front : latest.get(slot);
+            return { text: label, value: slotValue(sc ?? null) };
           }),
         })}>
         <Card>
           <CardTitle>Latest in each position</CardTitle>
           <div className="grid grid-cols-4 gap-2">
             {SLOTS.map(({ slot: k, label }) => (
-              <SlotTile key={k} label={label} scan={latest.get(k) ?? null} onOpen={setOpen} />
+              // Front shows the same capture as the headline above it.
+              <SlotTile key={k} label={label} scan={(k === "face_front_true" ? front : latest.get(k)) ?? null} onOpen={setOpen} />
             ))}
           </div>
         </Card>
@@ -640,7 +641,7 @@ export function LooksView() {
                     </div>
                     <div className="text-[0.7rem] text-faint">
                       {sc.date}
-                      {sc.face ? ` · ${symmetryPercent(sc.face.alpha)}% symmetry` : ""}
+                      {sc.face && hasSymmetry(sc) ? ` · ${symmetryPercent(sc.face.alpha)}% symmetry` : ""}
                       {sc.posture?.cvaEst != null ? ` · neck ${sc.posture.cvaEst.toFixed(1)}°` : ""}
                       {sc.depth?.sweep?.symmetry
                         ? ` · asymmetry ${sc.depth.sweep.symmetry.rmsMm.toFixed(2)} mm`
@@ -901,6 +902,22 @@ function Metric({ label, value, sub }: { label: string; value: string; sub?: str
 }
 
 /**
+ * A slot's headline: symmetry for a front, the neck angle for a profile (the
+ * number the neck and posture work is meant to move), and for a 45° shot
+ * nothing pretending to be a score — it is there to be looked at.
+ */
+function slotValue(scan: ScanRecord | null): string {
+  if (!scan) return "—";
+  if (hasSymmetry(scan)) return `${symmetryPercent(scan.face!.alpha)}%`;
+  if (scan.posture?.cvaEst != null) return `${scan.posture.cvaEst.toFixed(1)}°`;
+  return "photo";
+}
+
+function agoShort(date: string): string {
+  return agoLabel(date, getLocalDateKey(new Date()));
+}
+
+/**
  * One gallery slot: the newest photo in that position, its reading over it.
  * The photo loads from IndexedDB; a slot with no photo (restored backup, a
  * 3D-only scan) falls back to the figure alone.
@@ -923,7 +940,7 @@ function SlotTile({ label, scan, onOpen }: { label: string; scan: ScanRecord | n
       onClick={() => scan && onOpen(scan)}
       aria-label={scan ? `Open ${label}` : `${label}: no capture yet`}
       className={cn(
-        "relative aspect-[3/4] overflow-hidden rounded-2xl border text-left",
+        "relative aspect-[3/4] overflow-hidden rounded-xl border text-left",
         scan ? "border-border bg-surface-2" : "border-dashed border-border bg-transparent",
       )}
     >
@@ -933,15 +950,13 @@ function SlotTile({ label, scan, onOpen }: { label: string; scan: ScanRecord | n
         <ScanFace className={cn("absolute left-1/2 top-[38%] size-6 -translate-x-1/2 -translate-y-1/2", scan ? "text-muted" : "text-faint/50")} />
       )}
       <div className={cn("absolute inset-x-0 bottom-0 p-1.5", url && "text-white")}>
-        <div className={cn("text-[0.52rem] font-bold uppercase tracking-wider", url ? "text-white/75" : "text-faint")}>{label}</div>
-        <div className={cn("tabular font-display text-sm font-extrabold leading-tight", scan?.face && !scan.face.gates.ok && "text-warn")}>
-          {scan?.face ? `${symmetryPercent(scan.face.alpha)}%` : scan ? "photo" : "—"}
+        <div className={cn("truncate text-[0.52rem] font-bold uppercase tracking-wider", url ? "text-white/75" : "text-faint")}>{label}</div>
+        <div className={cn("tabular font-display text-sm font-extrabold leading-tight", scan && hasSymmetry(scan) && !scan.face!.gates.ok && "text-warn")}>
+          {slotValue(scan)}
         </div>
-        {/* Profile shots also carry the neck angle, which is the number the
-            neck and posture work is meant to move. */}
-        {scan?.posture?.cvaEst != null && (
-          <div className={cn("tabular text-[0.58rem] font-bold", url ? "text-white/75" : "text-faint")}>
-            neck {scan.posture.cvaEst.toFixed(1)}°
+        {scan && !hasSymmetry(scan) && (
+          <div className={cn("text-[0.58rem] font-bold", url ? "text-white/75" : "text-faint")}>
+            {scan.posture?.cvaEst != null ? "neck angle" : agoShort(scan.date)}
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyzeFaceLandmarks } from "./analyzeFace.ts";
+import { analyzeFaceLandmarks, tiltShown } from "./analyzeFace.ts";
 import { FACE } from "./landmarks.ts";
 import type { Pt } from "./geometry.ts";
 
@@ -116,4 +116,29 @@ test("the pose source is reported, so a proxy is never passed off as a matrix", 
     analyzeFaceLandmarks(evenFace(), { poseSource: "matrix", yawDeg: 1 }).poseSource,
     "matrix",
   );
+});
+
+test("canthal tilt reads a level eye as 0°, not ±180°, on an unmirrored photo", () => {
+  // MediaPipe's "left" eye (33/133) is on the image's left: outer corner at
+  // the smaller x. evenFace() lays it out that way.
+  const a = analyzeFaceLandmarks(evenFace());
+  assert.ok(Math.abs(a.canthalTiltL) < 0.01, `L ${a.canthalTiltL}`);
+  assert.ok(Math.abs(a.canthalTiltR) < 0.01, `R ${a.canthalTiltR}`);
+});
+
+test("raised outer corners read positive on both sides, mirrored or not", () => {
+  for (const mirror of [false, true]) {
+    const pts = evenFace().map((p) => (mirror ? { ...p, x: 1 - p.x } : p));
+    pts[FACE.leftOuter] = { ...pts[FACE.leftOuter]!, y: 0.39 };
+    pts[FACE.rightOuter] = { ...pts[FACE.rightOuter]!, y: 0.39 };
+    const a = analyzeFaceLandmarks(pts);
+    assert.ok(a.canthalTiltL > 5 && a.canthalTiltL < 10, `L ${a.canthalTiltL}`);
+    assert.ok(a.canthalTiltR > 5 && a.canthalTiltR < 10, `R ${a.canthalTiltR}`);
+  }
+});
+
+test("tilts stored before the fix are shown corrected", () => {
+  assert.ok(Math.abs(tiltShown(179.46) - 0.54) < 1e-9);
+  assert.ok(Math.abs(tiltShown(-178) + 2) < 1e-9);
+  assert.equal(tiltShown(3), 3);
 });

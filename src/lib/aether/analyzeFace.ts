@@ -35,6 +35,21 @@ export type FaceAnalysis = {
 
 function lm(list: Pt[], key: keyof typeof FACE) { return list[FACE[key]]; }
 
+function canthalTilt(inner: Pt, outer: Pt): number {
+  return (Math.atan2(inner.y - outer.y, Math.abs(outer.x - inner.x)) * 180) / Math.PI;
+}
+
+/**
+ * A stored canthal tilt, put right. Scans measured before the fix hold the
+ * angle of the line rather than the tilt — near ±180° for a level eye — and
+ * the two are related by reflection about 90°, so no re-scan is needed.
+ */
+export function tiltShown(v: number): number {
+  if (v > 90) return 180 - v;
+  if (v < -90) return -180 - v;
+  return v;
+}
+
 export function analyzeFaceLandmarks(
   raw: Pt[],
   extra?: {
@@ -115,8 +130,13 @@ export function analyzeFaceLandmarks(
   }
   edma.sort((a, b) => b.ratio - a.ratio);
 
-  const canthalTiltL = lInner && lOuter ? -lineAngleVsHorizontal(lInner, lOuter) : 0;
-  const canthalTiltR = rInner && rOuter ? lineAngleVsHorizontal(rOuter, rInner) : 0;
+  // Degrees the outer corner sits ABOVE the inner one (image y grows down).
+  // Horizontal distance is taken unsigned, so the figure is the same whether
+  // the photo is mirrored or not. The old form measured the inner→outer line
+  // against +x, which on an unmirrored photo points the wrong way for one
+  // eye and gave ±180° for a level eye.
+  const canthalTiltL = lInner && lOuter ? canthalTilt(lInner, lOuter) : 0;
+  const canthalTiltR = rInner && rOuter ? canthalTilt(rInner, rOuter) : 0;
   const palpebralL = lInner && lOuter ? dist(lInner, lOuter) : 0;
   const palpebralR = rInner && rOuter ? dist(rInner, rOuter) : 0;
   const palpebralMean = (palpebralL + palpebralR) / 2 || intercanthal;
