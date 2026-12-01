@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asNotes, isNotePath, linkTasks, noteTasks, planMirror, setSomaBlock, SOMA_END, SOMA_START } from "./notes.ts";
+import { asNotes, dailyBlock, isNotePath, linkTasks, noteTasks, planMirror, setSomaBlock, SOMA_END, SOMA_START, weekBlock } from "./notes.ts";
 
 test("only Markdown outside hidden folders is a note", () => {
   assert.ok(isNotePath("Daily/2026-10-28.md"));
@@ -47,4 +47,40 @@ test("checkboxes become to-dos, and ticks go both ways", () => {
   assert.deepEqual(r.done, ["t1"]);
   assert.ok(r.text.startsWith("- [ ] Call the bank ^s-n1\n- [x] Old ^s-t1\n- [x] Pay rent ^s-t2\n"));
   assert.ok(r.text.includes("- [ ] generated"));
+});
+
+test("the daily note carries the session and the body, and leaves out what was not logged", () => {
+  const base = { date: "2026-12-01", plan: [], todos: [], habits: [], readingMin: 0 };
+  const text = dailyBlock({
+    ...base,
+    training: {
+      split: "Push", minutes: 68, sets: 24, volume: 11400, kcal: 420,
+      lifts: [{ name: "Bench Press", top: "80 kg × 6", pr: true }, { name: "Dips", top: "BW × 12", pr: false }],
+    },
+    body: { sleepH: 7.25, weight: 78.4, cals: 1923, calsGoal: 2300, protein: 142, proteinGoal: 160, waterMl: 2100, waterGoalMl: 3500 },
+  });
+  assert.ok(text.includes("**Push** · 68 min · 24 sets · 11,400 kg volume · 420 kcal"));
+  assert.ok(text.includes("- Bench Press: 80 kg × 6 · 🏆 PR"));
+  assert.ok(text.includes("- Dips: BW × 12\n"));
+  assert.ok(text.includes("- Sleep: 7.3 h\n"));
+  assert.ok(text.includes("- Food: 1,923 / 2,300 kcal · 142 / 160 g protein"));
+  assert.ok(text.includes("- Water: 2.1 / 3.5 L"));
+  assert.ok(dailyBlock({ ...base, training: "rest" }).includes("## Training\nRest day."));
+  const empty = dailyBlock({ ...base, body: {} });
+  assert.ok(empty.includes("No session logged."));
+  assert.ok(!empty.includes("## Body"));
+});
+
+test("the weekly review sums the training and averages the body", () => {
+  const text = weekBlock({
+    week: "2026-W49", from: "2026-11-30", to: "2026-12-06", habits: [], readingMin: 0, sessions: 2,
+    goalsDone: 0, goalsTotal: 0, todosDone: 0, todosTotal: 0,
+    training: { sets: 48, volume: 22000, days: [{ day: "Mon", split: "Push" }, { day: "Wed", split: "Pull" }], prs: [{ name: "Row", top: "70 kg × 8" }] },
+    body: { sleepAvg: 7.1, sleepNights: 5, weightFrom: 79, weightTo: 78.4, calsAvg: 2050, proteinAvg: 140, foodDays: 6 },
+  });
+  assert.ok(text.includes("- Training: 2 sessions · 48 sets · 22,000 kg volume"));
+  assert.ok(text.includes("- Mon: Push\n- Wed: Pull"));
+  assert.ok(text.includes("- 🏆 Row: 70 kg × 8"));
+  assert.ok(text.includes("- Weight: 79 → 78.4 kg (−0.6 kg)"));
+  assert.ok(text.includes("- Food: 2,050 kcal · 140 g protein a day (6 days logged)"));
 });
