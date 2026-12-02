@@ -3,13 +3,12 @@ name: Windows app
 # Builds the SOMA installer for Windows (src-tauri) and publishes it under the
 # "windows" release with a fixed name, so the download link never changes:
 #   https://github.com/<owner>/<repo>/releases/download/windows/SOMA-Setup.exe
-# The app loads SOMA from GitHub Pages, so it only needs rebuilding when the
-# shell itself changes — not for app updates.
+# SOMA itself is built into the app, so it runs offline and needs no website:
+# it is rebuilt on every push to main, the way the phone's bundle is.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src-tauri/**", ".github/workflows/windows-app.yml"]
 
 permissions:
   contents: write
@@ -32,6 +31,12 @@ jobs:
           V="0.1.${GITHUB_RUN_NUMBER}"
           node -e "const f='src-tauri/tauri.conf.json';const c=JSON.parse(require('fs').readFileSync(f,'utf8'));c.version='$V';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           echo "V=$V" >> "$GITHUB_ENV"
+      - name: The web app, staged at the root with no service worker
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund
+          npx vite build
+          python scripts/stage_static.py --base "" --no-sw
       - name: Icons from the app icon
         run: npx -y @tauri-apps/cli@2 icon public/icon-1024.png
       - name: Build

@@ -1,7 +1,7 @@
 // SOMA for Windows: a native window around the web app.
 //
-// The window loads SOMA from GitHub Pages, so every push to main reaches the
-// PC with no reinstall (the page's service worker keeps it working offline).
+// SOMA is built into the app (frontendDist in tauri.conf.json), so it opens
+// offline and depends on no website staying up. Updating means a new build.
 // Data lives in this app's own WebView2 profile and syncs with the phone
 // through Settings › Device sync.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
