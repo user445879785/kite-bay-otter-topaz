@@ -22,7 +22,9 @@ const WEBVIEW2_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSm
 /// site itself now serves.
 const OLD_ORIGIN: &str = "https://user445879785.github.io/kite-bay-otter-topaz/";
 /// Written once the old data has been offered, so it is only offered once.
-const RECOVERED_MARKER: &str = "old-app-data-offered";
+/// v2: the first build asked from inside the page, where the question could
+/// sit unseen behind a blank window, and marked it offered all the same.
+const RECOVERED_MARKER: &str = "old-app-data-offered-v2";
 /// How long the old address gets to load before SOMA opens without it.
 const RECOVERY_WAIT: Duration = Duration::from_secs(15);
 
@@ -54,32 +56,68 @@ fn with_args<'a>(
     }
 }
 
-/// Before SOMA's own code runs: offer the old app's data and, if taken, put
-/// it in place. Done ahead of the page rather than into a running app, which
-/// would write its own state back over it on the way out. Asked once per
-/// window, not on every reload.
+/// Before SOMA's own code runs: put the old app's data in place. Done ahead
+/// of the page rather than into a running app, which would write its own
+/// state back over it on the way out. Once per window, not on every reload.
 fn restore_script(old: &str) -> String {
     let data = serde_json::to_string(old).unwrap_or_else(|_| "\"{}\"".into());
     format!(
         r#"(() => {{
   if (location.hostname !== "tauri.localhost") return;
-  if (sessionStorage.getItem("soma-old-data-asked")) return;
-  sessionStorage.setItem("soma-old-data-asked", "1");
+  if (sessionStorage.getItem("soma-old-data-restored")) return;
+  sessionStorage.setItem("soma-old-data-restored", "1");
   const data = JSON.parse({data});
-  let state = {{}};
-  try {{ state = JSON.parse(data["soma-smart-coach-v1"]).state || {{}}; }} catch (e) {{}}
-  const n = (x) => Array.isArray(x) ? x.length : Object.keys(x || {{}}).length;
-  const ok = confirm(
-    "Your data from the old SOMA app was found on this PC:\n\n" +
-    n(state.projects) + " projects, " + n(state.timeEntries) + " time entries, " +
-    n(state.history) + " workouts, " + n(state.nutrition) + " days of food.\n\n" +
-    "Bring it into this app? It replaces what is here now."
-  );
-  if (!ok) return;
   localStorage.clear();
   for (const [k, v] of Object.entries(data)) localStorage.setItem(k, v);
 }})();"#
     )
+}
+
+/// What the old data holds, in a line a person can check before saying yes.
+fn summary(old: &str) -> String {
+    let n = |v: &serde_json::Value| match v {
+        serde_json::Value::Array(a) => a.len(),
+        serde_json::Value::Object(o) => o.len(),
+        _ => 0,
+    };
+    let state = serde_json::from_str::<serde_json::Value>(old)
+        .ok()
+        .and_then(|d| d.get("soma-smart-coach-v1")?.as_str().map(str::to_owned))
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("state").cloned())
+        .unwrap_or_default();
+    format!(
+        "{} projects, {} time entries, {} workouts, {} days of food",
+        n(&state["projects"]),
+        n(&state["timeEntries"]),
+        n(&state["history"]),
+        n(&state["nutrition"]),
+    )
+}
+
+/// A plain Windows yes/no box, owned by no window, so it shows whatever
+/// state the app's windows are in.
+#[cfg(windows)]
+fn ask(title: &str, text: &str) -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
+    }
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    const MB_YESNO: u32 = 0x4;
+    const MB_ICONQUESTION: u32 = 0x20;
+    const MB_SETFOREGROUND: u32 = 0x10000;
+    const MB_TOPMOST: u32 = 0x40000;
+    const IDYES: i32 = 6;
+    let (t, c) = (wide(text), wide(title));
+    unsafe {
+        MessageBoxW(core::ptr::null_mut(), t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST) == IDYES
+    }
+}
+
+#[cfg(not(windows))]
+fn ask(_title: &str, _text: &str) -> bool {
+    false
 }
 
 /// The main window, once: whichever of the recovery and its time limit
@@ -138,7 +176,9 @@ fn main() {
             // here under that address. A hidden window there reads it, and
             // the main window offers it before SOMA starts.
             let read = Arc::new(AtomicBool::new(false));
-            let (h, o, m) = (handle.clone(), opened.clone(), marker.ok());
+            // While the question is up, the time limit must not open SOMA under it.
+            let asking = Arc::new(AtomicBool::new(false));
+            let (h, o, m, a) = (handle.clone(), opened.clone(), marker.ok(), asking.clone());
             let recover = WebviewWindowBuilder::new(
                 &handle,
                 "recover",
@@ -149,7 +189,7 @@ fn main() {
                 if p.event() != PageLoadEvent::Finished || read.swap(true, Ordering::SeqCst) {
                     return;
                 }
-                let (h, o, m, w2) = (h.clone(), o.clone(), m.clone(), w.clone());
+                let (h, o, m, w2, a) = (h.clone(), o.clone(), m.clone(), w.clone(), a.clone());
                 let _ = w.eval_with_callback(READ_OLD_STORAGE, move |raw| {
                     let old = read_result(&raw);
                     let has_soma = old.as_deref().is_some_and(|t| t.contains("soma-smart-coach-v1"));
@@ -159,10 +199,21 @@ fn main() {
                             let _ = std::fs::write(docs.join("SOMA old app data.json"), old.as_deref().unwrap_or(""));
                         }
                     }
-                    let (h2, o2, w3, m) = (h.clone(), o.clone(), w2.clone(), m.clone());
+                    let (h2, o2, w3, m, a) = (h.clone(), o.clone(), w2.clone(), m.clone(), a.clone());
                     let _ = h.run_on_main_thread(move || {
                         let read_it = old.is_some();
-                        let shown = open_main(&h2, &o2, if has_soma { old } else { None });
+                        // Already open without it (the wait ran out): offered next launch.
+                        a.store(true, Ordering::SeqCst);
+                        let take = has_soma
+                            && !o2.load(Ordering::SeqCst)
+                            && ask(
+                                "SOMA",
+                                &format!(
+                                    "Your data from the old SOMA app was found on this PC:\n\n{}.\n\nBring it into this app? It replaces what is here now.\n\nA copy is saved as \"SOMA old app data.json\" in Documents either way.",
+                                    summary(old.as_deref().unwrap_or("")),
+                                ),
+                            );
+                        let shown = open_main(&h2, &o2, if take { old } else { None });
                         // Offered (or nothing there to offer): not again. Read
                         // too late, after SOMA had opened without it: next launch.
                         if read_it && (shown || !has_soma) {
@@ -185,6 +236,9 @@ fn main() {
                 std::thread::sleep(RECOVERY_WAIT);
                 let h = handle.clone();
                 let _ = handle.run_on_main_thread(move || {
+                    if asking.load(Ordering::SeqCst) {
+                        return;
+                    }
                     let _ = open_main(&h, &opened, None);
                     if let Some(w) = h.get_webview_window("recover") {
                         let _ = w.destroy();
