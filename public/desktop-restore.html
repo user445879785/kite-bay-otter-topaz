@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SOMA</title>
+    <!--
+      The Windows app's first page on the launch that brings over the data the
+      old app left on the PC (src-tauri/src/main.rs). The app asks for it here,
+      before SOMA itself loads, so SOMA starts from it rather than having it
+      written underneath a running app that would save its own state over it.
+      Anywhere else this page just goes on to SOMA.
+    -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0c10; color: #9aa0aa; font: 15px system-ui, sans-serif; }
+      body { display: grid; place-items: center; }
+      b { display: block; margin-bottom: 8px; color: #eceef1; font-size: 22px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div><b>SOMA</b><span id="msg">Looking for your data from the old app…</span></div>
+    <script>
+      (async function () {
+        var go = function () { location.replace("/"); };
+        var tauri = window.__TAURI_INTERNALS__;
+        if (!tauri || !tauri.invoke) return go();
+        var msg = document.getElementById("msg");
+        var until = Date.now() + 180000;
+        while (Date.now() < until) {
+          var r;
+          try { r = await tauri.invoke("old_data"); } catch (e) { return go(); }
+          if (r.status === "none") return go();
+          if (r.status === "data") {
+            msg.textContent = "Bringing your data in…";
+            try {
+              var data = JSON.parse(r.data);
+              localStorage.clear();
+              for (var k in data) localStorage.setItem(k, data[k]);
+            } catch (e) {
+              alert("SOMA could not bring the old data in (" + e.message + "). It is still saved in Documents as SOMA old app data.json.");
+            }
+            return go();
+          }
+          await new Promise(function (ok) { setTimeout(ok, 400); });
+        }
+        go();
+      })();
+    </script>
+  </body>
+</html>

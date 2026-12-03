@@ -181,18 +181,76 @@ export function linkTasks(text: string, todos: readonly TodoLike[], newId: () =>
 
 // ------------------------------------------------------------- generated pages
 
+/** An exercise's best working set on the day, as text, and whether it beat every earlier day. */
+export interface LiftLine {
+  name: string;
+  top: string;
+  pr: boolean;
+}
+
+export interface TrainingInput {
+  split: string;
+  /** The credible length (lib/training-burn.ts), not the raw clock: a session left open is not eight hours. */
+  minutes: number;
+  sets: number;
+  volume: number;
+  kcal: number;
+  lifts: LiftLine[];
+}
+
+/** The day's body figures. Each is left out of the note when it was not logged. */
+export interface BodyInput {
+  sleepH?: number;
+  sleepQ?: number;
+  weight?: number;
+  cals?: number;
+  calsGoal?: number;
+  protein?: number;
+  proteinGoal?: number;
+  waterMl?: number;
+  waterGoalMl?: number;
+}
+
 export interface DailyInput {
   date: string;
   plan: { label: string; start: string; hours: number }[];
   todos: { text: string; done: boolean; at?: string }[];
   habits: { name: string; done: boolean }[];
   readingMin: number;
+  /** Weight unit for loads and bodyweight. */
+  unit?: string;
+  /** The saved session, "rest" on a rest day, absent when nothing was logged. */
+  training?: TrainingInput | "rest";
+  body?: BodyInput;
 }
 
 const box = (done: boolean) => (done ? "- [x]" : "- [ ]");
+const num = (n: number) => Math.round(n).toLocaleString("en-US");
+const one = (n: number) => String(+n.toFixed(1));
+const litres = (ml: number) => one(ml / 1000);
 
-/** The day's plan, to-dos, habits and reading, for the daily note. */
+function trainingLines(t: TrainingInput, unit: string): string[] {
+  const out = [`**${t.split}** · ${t.minutes} min · ${t.sets} sets · ${num(t.volume)} ${unit} volume · ${t.kcal} kcal`];
+  for (const l of t.lifts) out.push(`- ${l.name}: ${l.top}${l.pr ? " · 🏆 PR" : ""}`);
+  return out;
+}
+
+function bodyLines(b: BodyInput, unit: string): string[] {
+  const out: string[] = [];
+  if (b.sleepH) out.push(`- Sleep: ${one(b.sleepH)} h${b.sleepQ ? ` · quality ${b.sleepQ}/5` : ""}`);
+  if (b.weight) out.push(`- Weight: ${one(b.weight)} ${unit}`);
+  if (b.cals != null) {
+    const cals = `${num(b.cals)}${b.calsGoal ? ` / ${num(b.calsGoal)}` : ""} kcal`;
+    const protein = `${num(b.protein ?? 0)}${b.proteinGoal ? ` / ${num(b.proteinGoal)}` : ""} g protein`;
+    out.push(`- Food: ${cals} · ${protein}`);
+  }
+  if (b.waterMl) out.push(`- Water: ${litres(b.waterMl)}${b.waterGoalMl ? ` / ${litres(b.waterGoalMl)}` : ""} L`);
+  return out;
+}
+
+/** The day's plan, to-dos, habits, reading, training and body, for the daily note. */
 export function dailyBlock(d: DailyInput): string {
+  const unit = d.unit ?? "kg";
   const out: string[] = [];
   if (d.plan.length) {
     out.push("## Plan");
@@ -207,6 +265,12 @@ export function dailyBlock(d: DailyInput): string {
   out.push(`${done} of ${d.habits.length} done`);
   for (const h of d.habits) out.push(`${box(h.done)} ${h.name}`);
   out.push("", `## Reading`, `${d.readingMin} min`);
+  out.push("", "## Training");
+  if (d.training === "rest") out.push("Rest day.");
+  else if (d.training) out.push(...trainingLines(d.training, unit));
+  else out.push("No session logged.");
+  const body = d.body ? bodyLines(d.body, unit) : [];
+  if (body.length) out.push("", "## Body", ...body);
   out.push("", `_Kept up to date by SOMA. Write your own notes above or below this block._`);
   return out.join("\n");
 }
@@ -222,18 +286,58 @@ export interface WeekInput {
   goalsTotal: number;
   todosDone: number;
   todosTotal: number;
+  unit?: string;
+  training?: {
+    sets: number;
+    volume: number;
+    /** Each session: its weekday ("Mon") and split. */
+    days: { day: string; split: string }[];
+    prs: { name: string; top: string }[];
+  };
+  body?: {
+    sleepAvg?: number;
+    sleepNights: number;
+    weightFrom?: number;
+    weightTo?: number;
+    calsAvg?: number;
+    proteinAvg?: number;
+    foodDays: number;
+  };
 }
 
 /** A week in numbers, for the weekly review note. */
 export function weekBlock(w: WeekInput): string {
+  const unit = w.unit ?? "kg";
   const out = [`## Week ${w.week.slice(-2)} · ${w.from} to ${w.to}`, ""];
   out.push(`- Goals: ${w.goalsDone} of ${w.goalsTotal} done`);
   out.push(`- To-dos: ${w.todosDone} of ${w.todosTotal} done`);
-  out.push(`- Training: ${w.sessions} session${w.sessions === 1 ? "" : "s"}`);
+  const t = w.training;
+  const load = t && w.sessions ? ` · ${t.sets} sets · ${num(t.volume)} ${unit} volume` : "";
+  out.push(`- Training: ${w.sessions} session${w.sessions === 1 ? "" : "s"}${load}`);
   out.push(`- Reading: ${w.readingMin} min`);
   if (w.habits.length) {
     out.push("", "## Habits");
     for (const h of w.habits) out.push(`- ${h.name}: ${h.days} / ${h.goal} days`);
+  }
+  if (t?.days.length) {
+    out.push("", "## Training");
+    for (const d of t.days) out.push(`- ${d.day}: ${d.split}`);
+    if (t.prs.length) {
+      out.push("", "PRs this week:");
+      for (const p of t.prs) out.push(`- 🏆 ${p.name}: ${p.top}`);
+    }
+  }
+  const b = w.body;
+  if (b) {
+    const lines: string[] = [];
+    if (b.sleepAvg) lines.push(`- Sleep: ${one(b.sleepAvg)} h a night (${b.sleepNights} logged)`);
+    if (b.weightFrom && b.weightTo) {
+      const diff = b.weightTo - b.weightFrom;
+      const change = Math.abs(diff) < 0.05 ? "no change" : `${diff > 0 ? "+" : "−"}${one(Math.abs(diff))} ${unit}`;
+      lines.push(`- Weight: ${one(b.weightFrom)} → ${one(b.weightTo)} ${unit} (${change})`);
+    } else if (b.weightTo) lines.push(`- Weight: ${one(b.weightTo)} ${unit}`);
+    if (b.foodDays) lines.push(`- Food: ${num(b.calsAvg ?? 0)} kcal · ${num(b.proteinAvg ?? 0)} g protein a day (${b.foodDays} days logged)`);
+    if (lines.length) out.push("", "## Body", ...lines);
   }
   out.push("", "## What went well", "", "## What to change next week");
   return out.join("\n");

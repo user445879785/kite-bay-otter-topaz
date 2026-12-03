@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "io.github.aminoulogie.soma",
   "build": {
-    "frontendDist": "https://user445879785.github.io/kite-bay-otter-topaz/"
+    "frontendDist": "../.vercel/output/static"
   },
   "app": {
     "windows": [
@@ -17,7 +17,8 @@
         "minWidth": 960,
         "minHeight": 620,
         "center": true,
-        "backgroundColor": "#0b0c10"
+        "backgroundColor": "#0b0c10",
+        "useHttpsScheme": true
       }
     ],
     "security": {
