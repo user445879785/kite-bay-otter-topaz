@@ -599,6 +599,27 @@ export interface SomaStore {
 export const BUILT_IN_PROGRAM = defaultProgram(ROTATION_SEQUENCE);
 
 /** A short unique id; crypto.randomUUID is not in every WebView this runs in. */
+/**
+ * The day a live session was trained on: the day its first set was ticked,
+ * else the day its sheet was made. Null when it holds no sign of either.
+ */
+export function trainedDay(live: { firstSetAt: number | null; date?: string }): string | null {
+  if (live.firstSetAt) return getLocalDateKey(new Date(live.firstSetAt));
+  return live.date ?? null;
+}
+
+/**
+ * A timestamp on day `key`, keeping `at`'s time of day when `at` falls on
+ * another day: a session filed under a date must not carry a timestamp from
+ * a different one, or anything that orders by timestamp disagrees with it.
+ */
+export function stampOnDay(key: string, at: number): number {
+  const when = new Date(at);
+  if (getLocalDateKey(when) === key) return at;
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y!, (m ?? 1) - 1, d ?? 1, when.getHours(), when.getMinutes(), when.getSeconds()).getTime();
+}
+
 function newId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -861,6 +882,20 @@ export const useSoma = create<SomaStore>()(
             const fresh = defaultLive(live.split, today);
             live = live.finished ? fresh : withRescue(fresh, live);
             set({ live });
+          } else if (!live.forDate && hasWork) {
+            /*
+             * A session trained on an earlier day and never saved. It used to
+             * come back looking like today's: the clock below re-anchored
+             * firstSetAt to now (the only record of when it was trained), so
+             * Save filed it under today and there was no telling it otherwise.
+             * Now it keeps its own day: the badge reads "Logging <that day>",
+             * Save files it there, and "Log as" can still change it.
+             */
+            const trainedOn = trainedDay(live);
+            if (trainedOn && trainedOn !== today) {
+              live = { ...live, forDate: trainedOn };
+              set({ live });
+            }
           }
         }
 
@@ -875,6 +910,9 @@ export const useSoma = create<SomaStore>()(
           set({ live: { ...live, startTime: Date.now(), firstSetAt: null } });
           return;
         }
+        // A session filed under an earlier day keeps its times: they are what
+        // its duration is worked out from when it is saved.
+        if (live.forDate && live.forDate < today) return;
         if (stale || live.firstSetAt == null) {
           set({ live: { ...live, startTime: Date.now(), firstSetAt: Date.now() } });
         }
@@ -2408,7 +2446,8 @@ export const useSoma = create<SomaStore>()(
         const live = get().live;
         const firstSetAt =
           live.firstSetAt ?? (patch.done === true ? Date.now() : null);
-        set({ live: { ...live, exercises, firstSetAt } });
+        const lastSetAt = patch.done === true ? Date.now() : live.lastSetAt;
+        set({ live: { ...live, exercises, firstSetAt, lastSetAt } });
       },
       // Exercise-level fields such as pump, which belong to the whole
       // movement rather than to any one set.
@@ -2512,7 +2551,14 @@ export const useSoma = create<SomaStore>()(
             ),
           };
         });
-        set({ live: { ...get().live, exercises, firstSetAt: get().live.firstSetAt ?? Date.now() } });
+        set({
+          live: {
+            ...get().live,
+            exercises,
+            firstSetAt: get().live.firstSetAt ?? Date.now(),
+            lastSetAt: Date.now(),
+          },
+        });
       },
       cycleGrip: (exIdx, setIdx) => {
         get().snapshot();
@@ -2609,7 +2655,18 @@ export const useSoma = create<SomaStore>()(
         }
 
         const clockFrom = live.firstSetAt ?? live.startTime;
-        const elapsedMinutes = Math.max(1, Math.round((Date.now() - clockFrom) / 60000));
+        // Where the session is filed. A backfilled session names its own day;
+        // otherwise the day work started, which keeps a session running past
+        // midnight on the day it belongs to.
+        const startedAt = live.firstSetAt ?? live.startTime ?? Date.now();
+        const key = live.forDate ?? getLocalDateKey(new Date(startedAt));
+        // Saved on a later day than it was trained (forgotten overnight): the
+        // workout ended at its last ticked set, not when Save was tapped.
+        const lateSave = key < getLocalDateKey(new Date());
+        const clockTo = lateSave
+          ? Math.max(clockFrom, live.lastSetAt ?? Math.min(Date.now(), clockFrom + 90 * 60_000))
+          : Date.now();
+        const elapsedMinutes = Math.max(1, Math.round((clockTo - clockFrom) / 60000));
         // Stored for the record, from the same model the rings and the Train
         // tab read (lib/training-burn.ts) — the old flat 6 kcal/min figure
         // here disagreed with both.
@@ -2625,9 +2682,9 @@ export const useSoma = create<SomaStore>()(
           bodyweight,
         ).gross;
         const mins = Math.floor(elapsedMinutes);
-        const secs = Math.round(((Date.now() - clockFrom) / 1000) % 60);
+        const secs = Math.round(((clockTo - clockFrom) / 1000) % 60);
         const session: HistorySession = {
-          timestamp: Date.now(),
+          timestamp: stampOnDay(key, lateSave ? clockTo : Date.now()),
           split: live.split,
           durationFormatted: `${mins}:${String(secs).padStart(2, "0")}`,
           caloriesBurned,
@@ -2648,8 +2705,6 @@ export const useSoma = create<SomaStore>()(
         // A backfilled session names its own day; otherwise the day work
         // started, which keeps a session running past midnight on the day it
         // belongs to.
-        const startedAt = live.firstSetAt ?? live.startTime ?? Date.now();
-        const key = live.forDate ?? getLocalDateKey(new Date(startedAt));
         set({
           history: { ...get().history, [key]: session },
           live: { ...live, finished: session, restEndsAt: null },
@@ -2699,8 +2754,13 @@ export const useSoma = create<SomaStore>()(
        */
       setLiveDate: (date) => {
         const today = getLocalDateKey(new Date());
+        const live = get().live;
+        // Today clears the override only when the clock agrees: a session
+        // trained yesterday and moved to today must stay pinned to today, or
+        // Save would file it by its first set, back on yesterday.
+        const natural = trainedDay(live) ?? today;
         set({
-          live: { ...get().live, forDate: date === today ? undefined : date },
+          live: { ...live, forDate: date === today && natural === today ? undefined : date },
           activeDate: date,
         });
       },

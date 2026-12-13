@@ -101,6 +101,10 @@ export function WorkoutView() {
   const logReadiness = useSoma((s) => s.logReadiness);
   const setActiveDate = useSoma((s) => s.setActiveDate);
   const setLiveDate = useSoma((s) => s.setLiveDate);
+  const moveSession = useSoma((s) => s.moveSession);
+  // Keeps the summary's date in step after its session moves day.
+  const setLiveFiled = (to: string) =>
+    useSoma.setState((st) => ({ live: { ...st.live, forDate: to } }));
   const rootRef = useRef<HTMLDivElement>(null);
   const routines = routinesFn();
 
@@ -251,7 +255,7 @@ export function WorkoutView() {
         .map((x, i) => ({ x, i }))
         .filter(({ x }) => x.type !== "warmup" && x.type !== "feeder");
       const allDone = working.length > 0 && working.every(({ x, i }) => i === setIdx || x.done);
-      if (allDone && isEmptyWrap(ex.wrap) && settings.askWrap !== false) {
+      if (allDone && isEmptyWrap(ex.wrap) && settings.askWrap === true) {
         // After the chime and the rest timer have started, so the sheet
         // arrives as the next thing rather than on top of the tap itself.
         window.setTimeout(() => setWrapping(exIdx), 350);
@@ -403,12 +407,37 @@ export function WorkoutView() {
       if (live.finished) resetLive();
       else setSyncedDismissed(true);
     };
+    // The day it is filed under, changeable here: a session saved the morning
+    // after (or on the wrong day) moves to the right one without being deleted.
+    const filedOn = live.finished
+      ? (live.forDate ?? getLocalDateKey(new Date(live.firstSetAt ?? live.startTime ?? f.timestamp)))
+      : todayKey;
     return (
       <div className="space-y-3 pb-4">
         <div className="py-4 text-center">
           <Badge tone="accent">Session saved</Badge>
           <h2 className="mt-2 font-display text-2xl font-extrabold tracking-tight">Workout summary</h2>
           <p className="mt-1 text-sm text-muted">{f.split}</p>
+          <label className="mt-2 inline-flex items-center gap-1.5 text-[0.6rem] font-bold uppercase tracking-wide text-faint">
+            Saved to
+            <input
+              type="date"
+              aria-label="Day this session is saved to"
+              value={filedOn}
+              max={todayKey}
+              onChange={(e) => {
+                const to = e.target.value;
+                if (!to || to === filedOn) return;
+                const err = moveSession(filedOn, to);
+                if (err) toast.error(err);
+                else {
+                  if (live.finished) setLiveFiled(to);
+                  toast.success(`Session moved to ${to}`);
+                }
+              }}
+              className="h-8 rounded-lg border border-border bg-surface-2 px-2 text-[0.7rem] font-semibold normal-case tracking-normal text-fg"
+            />
+          </label>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <Stat label="Duration" value={f.durationFormatted} />

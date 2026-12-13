@@ -13,7 +13,7 @@ import { HabitPhotoCalendar } from "@/components/HabitPhotoCalendar";
 import { HabitSetupSheet } from "@/components/HabitSetupSheet";
 import { DotGrid, HabitCheck, HabitIcon, HabitWork } from "@/components/habits/HabitBits";
 import { describeAuto } from "@/lib/habit-auto";
-import { captureImage, getPhoto, savePhoto } from "@/lib/habit-photos";
+import { captureImage, savePhoto, thumbsFor } from "@/lib/habit-photos";
 import { COEF_LABELS, coefOf, habitStart } from "@/lib/habit-score";
 import {
   completionRate, currentStreak, frequency, longestStreak, totalDays, yearWeeks, type FrequencyMode,
@@ -26,6 +26,14 @@ import { cn } from "@/lib/utils";
 import type { Habit, HabitRamp, HabitStep } from "@/lib/types";
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** "12 Dec", or "12 Dec 2025" for another year. */
+function shortDate(key: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  const date = new Date(y!, (m ?? 1) - 1, d ?? 1);
+  const sameYear = y === new Date().getFullYear();
+  return date.toLocaleDateString(undefined, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+}
 
 /** One habit's own page: streaks, the year, how often, and notes. */
 export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) {
@@ -44,28 +52,40 @@ export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) 
 
   const [setup, setSetup] = useState(false);
   const [photos, setPhotos] = useState(false);
-  const [shot, setShot] = useState<string | null>(null);
+  // Which day the photo calendar opens on (a tapped thumbnail), if any.
+  const [photoDay, setPhotoDay] = useState<string | null>(null);
+  // Every photo this habit has, newest first. This page used to show only
+  // the day's photo, so yesterday's picture vanished at midnight and the
+  // older ones were only reachable through "Photo calendar" in the ⋯ menu.
+  const [shots, setShots] = useState<{ date: string; url: string }[]>([]);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const [coloring, setColoring] = useState(false);
   const setHabitColor = useSoma((s) => s.setHabitColor);
 
-  // The day's photo, shown on the page rather than only in the calendar.
+  // Thumbnails only (320 px), object URLs revoked in the cleanup, never
+  // mid-render.
   useEffect(() => {
     let alive = true;
-    let url: string | null = null;
-    void getPhoto(id, activeDate).then((p) => {
-      if (!alive || !p) return;
-      url = URL.createObjectURL(p.thumb);
-      setShot(url);
+    const created: string[] = [];
+    void thumbsFor(id).then((m) => {
+      if (!alive) return;
+      const list = [...m.entries()]
+        .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+        .map(([date, blob]) => {
+          const url = URL.createObjectURL(blob);
+          created.push(url);
+          return { date, url };
+        });
+      setShots(list);
     });
     return () => {
       alive = false;
-      if (url) URL.revokeObjectURL(url);
-      setShot(null);
+      for (const u of created) URL.revokeObjectURL(u);
+      setShots([]);
     };
-  }, [id, activeDate, reload]);
+  }, [id, reload]);
 
   if (!habit) return null;
   const h = habit;
@@ -162,15 +182,42 @@ export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) 
           <HabitCheck habit={h} size="lg" />
         </div>
 
-        {shot && (
-          <button
-            type="button"
-            onClick={() => setPhotos(true)}
-            className="block h-40 w-full overflow-hidden rounded-3xl border border-border"
-            aria-label={`${activeDate} photo`}
+        {shots.length > 0 && (
+          <Section
+            title="Photos"
+            hint={`${shots.length} photo${shots.length === 1 ? "" : "s"}`}
           >
-            <img src={shot} alt="" className="size-full object-cover" />
-          </button>
+            <div className="soma-scroll -mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-no-swipe-nav>
+              {shots.map((p) => (
+                <button
+                  key={p.date}
+                  type="button"
+                  onClick={() => {
+                    setPhotoDay(p.date);
+                    setPhotos(true);
+                  }}
+                  className="relative size-24 shrink-0 overflow-hidden rounded-2xl border border-border active:scale-95"
+                  aria-label={`Photo from ${p.date}`}
+                >
+                  <img src={p.url} alt="" className="size-full object-cover" />
+                  <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-3 text-left text-[0.6rem] font-bold text-white">
+                    {p.date === today ? "Today" : shortDate(p.date)}
+                  </span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setPhotoDay(null);
+                  setPhotos(true);
+                }}
+                className="flex size-24 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-border text-[0.65rem] font-bold text-faint"
+              >
+                <CalendarDays className="size-5" />
+                All by month
+              </button>
+            </div>
+          </Section>
         )}
 
         <HabitWork habit={h} />
@@ -219,8 +266,10 @@ export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) 
         createPortal(
           <HabitPhotoCalendar
             habit={h}
+            initialDate={photoDay ?? undefined}
             onClose={() => {
               setPhotos(false);
+              setPhotoDay(null);
               setReload((k) => k + 1);
             }}
           />,

@@ -513,7 +513,7 @@ export function SettingsView() {
         </div>
         <div className="mt-2 flex items-center justify-between">
           <span className="min-w-0 pr-3 text-sm font-semibold">Ask "How was it?" after each exercise</span>
-          <Toggle on={settings.askWrap !== false} onChange={(v) => patchSettings({ askWrap: v })} />
+          <Toggle on={settings.askWrap === true} onChange={(v) => patchSettings({ askWrap: v })} />
         </div>
       </Card>
       </Sized>

@@ -539,7 +539,11 @@ export interface Settings {
   barWeight: number;
   restDefault: number;
   autoRest: boolean;
-  /** Ask "How was it?" when an exercise's last working set is ticked. Default on. */
+  /**
+   * Ask "How was it?" by itself when an exercise's last working set is ticked.
+   * Default OFF: popping up mid-workout was in the way; the sheet opens from
+   * the exercise card's "How was it?" row whenever you want it.
+   */
   askWrap?: boolean;
   sound: boolean;
   confetti: boolean;
@@ -594,6 +598,12 @@ export interface LiveSession {
    * Null until something is logged.
    */
   firstSetAt: number | null;
+  /**
+   * When a set was last ticked. A session saved on a later day than it was
+   * trained ends here, not at the moment Save was tapped (which would make a
+   * workout left open overnight read as a 14-hour one).
+   */
+  lastSetAt?: number | null;
   /**
    * Set only when logging a day retroactively.
    *

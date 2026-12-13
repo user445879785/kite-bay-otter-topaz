@@ -22,11 +22,24 @@ const pad = (n: number) => String(n).padStart(2, "0");
  * capturing them. The date stays in the corner so it is still legible as a
  * calendar.
  */
-export function HabitPhotoCalendar({ habit, onClose }: { habit: Habit; onClose: () => void }) {
+export function HabitPhotoCalendar({
+  habit,
+  initialDate,
+  onClose,
+}: {
+  habit: Habit;
+  /** Open on this day's photo (and its month) rather than today's month. */
+  initialDate?: string;
+  onClose: () => void;
+}) {
   const toggleHabit = useSoma((s) => s.toggleHabit);
-  const [cursor, setCursor] = useState(() => new Date());
+  const [cursor, setCursor] = useState(() => {
+    if (!initialDate) return new Date();
+    const [y, m] = initialDate.split("-").map(Number);
+    return new Date(y!, (m ?? 1) - 1, 1);
+  });
   const [urls, setUrls] = useState<Map<string, string>>(new Map());
-  const [openDate, setOpenDate] = useState<string | null>(null);
+  const [openDate, setOpenDate] = useState<string | null>(initialDate ?? null);
   const [reload, setReload] = useState(0);
 
   /**
