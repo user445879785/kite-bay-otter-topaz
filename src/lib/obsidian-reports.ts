@@ -41,3 +41,29 @@ export function obsidianReports(s: ReturnType<typeof useSoma.getState>, now = ne
   return out;
 }
 
+
+/**
+ * Everything in one note, for the iPhone, where SOMA cannot hold a folder open
+ * (the iOS folder picker's Open button does nothing on some iOS 26 builds) and
+ * the files go through the share sheet's Save to Files instead, flat.
+ */
+export function obsidianReportNote(s: ReturnType<typeof useSoma.getState>, now = new Date()): string {
+  const all = obsidianReports(s, now);
+  const section = (dir: string, title: string) => {
+    const paths = [...all.keys()].filter((p) => p.startsWith(`${dir}/`)).sort().reverse();
+    if (!paths.length) return [];
+    return [`# ${title}`, "", ...paths.flatMap((p) => [`## ${stem(p)}`, "", demote(all.get(p)!), ""])];
+  };
+  return [
+    "# SOMA report",
+    "",
+    `Saved from SOMA: ${now.toLocaleString()} · backup: [[soma-backup-${getLocalDateKey(now)}.json]]`,
+    "",
+    ...section(REVIEW_DIR, "Weeks"),
+    ...section(DAILY_DIR, "Days"),
+    ...section(GOALS_DIR, "Goals"),
+  ].join("\n");
+}
+
+/** One level deeper, so a block's "## Habits" sits under its day's "##". */
+const demote = (md: string) => md.replace(/^(#{1,5}) /gm, "#$1 ");

@@ -23,7 +23,7 @@ import { useSoma } from "./store.ts";
 import { getLocalDateKey } from "./soma/dates.ts";
 import { setSomaBlock } from "./notes.ts";
 import { pickNotesVault, storedNotesVault, supportsNotesVault } from "./notes-vault.ts";
-import { obsidianReports, stem, BACKUP_DIR } from "./obsidian-reports.ts";
+import { obsidianReportNote, obsidianReports, stem, BACKUP_DIR } from "./obsidian-reports.ts";
 import { isNativeVault, pickNativeVault, storedNativeVault } from "./native/vault-folder.ts";
 
 
@@ -98,4 +98,29 @@ export async function saveToObsidian(root: FileSystemDirectoryHandle, now = new 
     notes++;
   }
   return { folder: root.name, notes, backup: backupName, mb: (json.length / 1048576).toFixed(1) };
+}
+
+/**
+ * The iPhone's way: the backup and one report note through the share sheet.
+ * Pick Save to Files and the vault folder; Files offers Replace the next time.
+ * Returns false when this device cannot share files.
+ */
+export async function shareToObsidian(now = new Date()): Promise<{ shared: boolean; mb: string }> {
+  const s = useSoma.getState();
+  const backup = await buildBackup(JSON.parse(s.exportJson()), { photos: false });
+  const json = JSON.stringify(backup);
+  const files = [
+    new File([obsidianReportNote(s, now)], "SOMA Report.md", { type: "text/markdown" }),
+    new File([json], `soma-backup-${getLocalDateKey(now)}.json`, { type: "application/json" }),
+  ];
+  const mb = (json.length / 1048576).toFixed(1);
+  if (!(navigator.canShare?.({ files }) && navigator.share)) return { shared: false, mb };
+  try {
+    await navigator.share({ files, title: "SOMA for Obsidian" });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return { shared: true, mb };
+    throw err;
+  }
+  markBackedUp();
+  return { shared: true, mb };
 }

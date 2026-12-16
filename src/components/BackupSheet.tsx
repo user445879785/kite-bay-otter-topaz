@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { BookMarked, Download, FolderOpen, Loader2, X } from "lucide-react";
 import { useBackupDownload } from "@/lib/use-backup";
-import { changeObsidianFolder, obsidianFolder, saveToObsidian, supportsObsidianSave } from "@/lib/obsidian-save";
+import { changeObsidianFolder, obsidianFolder, saveToObsidian, shareToObsidian, supportsObsidianSave } from "@/lib/obsidian-save";
+import { isNativeVault } from "@/lib/native/vault-folder";
 
 /**
  * What the ⋯ menu's "Save backup" (and the header's download button) opens:
@@ -15,16 +16,25 @@ export function BackupSheet({ onClose }: { onClose: () => void }) {
   const { busy: savingFile, download } = useBackupDownload(onClose);
   const [busy, setBusy] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
-  const can = supportsObsidianSave();
+  // On iPhone the folder picker's Open button does nothing (iOS 26), so the
+  // files go through the share sheet: Save to Files, pick the vault folder.
+  const viaShare = isNativeVault();
+  const can = viaShare || supportsObsidianSave();
 
   useEffect(() => {
-    if (can) void obsidianFolder(false).then((h) => setFolder(h?.name ?? null)).catch(() => undefined);
-  }, [can]);
+    if (can && !viaShare) void obsidianFolder(false).then((h) => setFolder(h?.name ?? null)).catch(() => undefined);
+  }, [can, viaShare]);
 
   const run = async (pick: boolean) => {
     if (busy) return;
     setBusy(true);
     try {
+      if (viaShare) {
+        const r = await shareToObsidian();
+        if (!r.shared) throw new Error("This phone can't share files from SOMA.");
+        onClose();
+        return;
+      }
       const root = pick ? await changeObsidianFolder() : await obsidianFolder(true);
       if (!root) return;
       setFolder(root.name);
@@ -76,14 +86,14 @@ export function BackupSheet({ onClose }: { onClose: () => void }) {
               <span className="flex-1">
                 Save to Obsidian
                 <span className="block text-[0.65rem] font-normal text-faint">
-                  {folder ? `Into “${folder}”: backup + daily, weekly and goal reports` : "Pick a folder in your Obsidian vault the first time"}
+                  {viaShare ? "Save to Files › your vault folder: backup + SOMA Report note" : folder ? `Into “${folder}”: backup + daily, weekly and goal reports` : "Pick a folder in your Obsidian vault the first time"}
                 </span>
               </span>
             </button>
           )}
         </div>
 
-        {can && folder && (
+        {can && !viaShare && folder && (
           <button
             type="button"
             disabled={busy}
