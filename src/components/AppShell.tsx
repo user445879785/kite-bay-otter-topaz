@@ -467,7 +467,13 @@ export function AppShell() {
       // Old exercise names folded into one exercise with variants. In full
       // once (synced, so the other devices get the result rather than running
       // it); after that only sessions that arrive under an old name.
-      useSoma.getState().runExerciseMerge();
+      // Never allowed to stop the boot: the rest of this chain is what makes
+      // today's screen.
+      try {
+        useSoma.getState().runExerciseMerge();
+      } catch (err) {
+        console.error("exercise merge", err);
+      }
       // Runs every boot, not only on a fresh install, so foods added to the
       // seed later still reach an app that was seeded long ago.
       mergeCustomFoods();
