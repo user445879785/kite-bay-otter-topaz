@@ -93,6 +93,9 @@ export function hash(s: string): string {
 
 const BATCH = 200;
 
+/** A record that is one day's entry in a date-keyed map ("nutrition/2026-12-16"). */
+const DATED = /^[A-Za-z]+\/\d{4}-\d{2}-\d{2}$/;
+
 export class SyncEngine {
   private keys: SyncKeys | null = null;
   private access: { vault: string; token: string } | null = null;
@@ -137,8 +140,10 @@ export class SyncEngine {
    *
    *   - what only the vault has comes here,
    *   - what only this device has goes to the vault,
-   *   - where both hold a different version, this device's wins and goes out
-   *     as the newest (the others can undo it from their sync history),
+   *   - where both hold a different version of a day's log (food, workout…),
+   *     this device's wins and goes out as the newest (the others can undo it
+   *     from their sync history); for anything else the vault's wins (undoable
+   *     here), since it was most likely edited on the devices that kept syncing,
    *   - lists keep this device's order, with the vault's extra items after.
    */
   async enable(url: string, code: string, mode: "create" | "join" | "merge"): Promise<void> {
@@ -181,9 +186,15 @@ export class SyncEngine {
             if (merged !== mine) changes.push({ key: k, before: mine, after: merged });
           }
           meta.known[k] = { h: "", t: e.t, d: e.device };
-        } else {
-          // Kept as it is here. Remember the vault's time so ours goes out newer.
+        } else if (DATED.test(k)) {
+          // A day's log (food, a workout…): what was logged here wins, and goes
+          // out newer than the vault's — the vault's time is remembered for that.
           meta.known[k] = { h: "", t: e.t, d: e.device };
+        } else {
+          // Everything else (settings, habits, to-dos…) was most likely edited
+          // since on the devices that stayed in sync, so the vault's wins.
+          changes.push({ key: k, before: mine, after: e.value });
+          meta.known[k] = { h: hash(e.value!), t: e.t, d: e.device };
         }
       }
       if (changes.length) {

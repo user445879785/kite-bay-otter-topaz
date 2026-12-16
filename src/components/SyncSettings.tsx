@@ -202,7 +202,8 @@ export function SyncSettings() {
               <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-…" className={cn(field, "font-mono")} />
               <span className="mt-1 block text-faint">
                 “Join” replaces this device's synced data with your vault's. If you kept logging here while sync was
-                off, use “Join and keep my data”: both sides are merged, and where they differ this device wins.
+                off, use “Join and keep my data”: both sides are merged. Days logged here keep this device's version;
+                anything else edited on both takes the vault's.
               </span>
             </label>
           )}
