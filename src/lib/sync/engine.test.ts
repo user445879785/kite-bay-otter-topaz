@@ -155,3 +155,39 @@ test("the server keeps backups for 30 days and refuses junk", async () => {
   const again = (await (await h(new Request("https://s/v1/backups", { headers }), store)).json()) as { items: { day: string }[] };
   assert.deepEqual(again.items.map((b) => b.day), ["2999-01-01"]);
 });
+
+test("a device that kept logging with sync off can rejoin without losing either side", async () => {
+  const server = memoryStorage();
+  const code = secretToCode(newSecret());
+  const pc = device(server, {
+    todos: [{ id: "a", text: "shared" }],
+    nutrition: { "2026-10-27": { items: [{ name: "Oats" }] } },
+    timeEntries: [],
+  });
+  await pc.engine.enable(URL_, code, "create");
+
+  // Weeks apart: the PC logs time and a meal; the phone, sync off, logs workouts and the same day's food.
+  pc.set({
+    ...pc.get(),
+    timeEntries: [{ id: "t1", min: 30 }],
+    nutrition: { "2026-10-27": { items: [{ name: "Oats" }] }, "2026-12-16": { items: [{ name: "PC lunch" }] } },
+  });
+  await pc.engine.sync();
+  const phone = device(server, {
+    todos: [{ id: "a", text: "shared" }, { id: "b", text: "phone only" }],
+    nutrition: { "2026-10-27": { items: [{ name: "Oats" }] }, "2026-12-16": { items: [{ name: "Phone breakfast" }, { name: "Phone lunch" }] } },
+    history: { "2026-12-10": { lifts: 5 } },
+    timeEntries: [],
+  });
+
+  await phone.engine.enable(URL_, code, "merge");
+  await pc.engine.sync();
+
+  for (const d of [phone, pc]) {
+    const s = d.get() as Record<string, any>;
+    assert.deepEqual(s.timeEntries, [{ id: "t1", min: 30 }], "the PC's work reached the phone and stayed on the PC");
+    assert.deepEqual(s.history, { "2026-12-10": { lifts: 5 } }, "the phone's workouts reached the PC");
+    assert.deepEqual(s.todos.map((t: { id: string }) => t.id), ["a", "b"]);
+    assert.equal(s.nutrition["2026-12-16"].items.length, 2, "where both changed a record, the rejoining device wins");
+  }
+});
