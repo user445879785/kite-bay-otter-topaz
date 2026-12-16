@@ -4,7 +4,7 @@ import { Workstation } from "@/workstation/Workstation";
 import { useWorkstation } from "@/workstation/mode";
 import { SyncRunner } from "@/components/SyncRunner";
 import { MealReminderSync } from "@/components/MealReminderSync";
-import { Activity, BrainCircuit, CalendarDays, Check, Clock, CornerDownLeft, Download, Dumbbell, FolderKanban, LayoutGrid, LineChart, Loader2, Pencil, Search, Settings as SettingsIcon, Target, TrendingUp, ScanFace, Utensils, Wallet } from "lucide-react";
+import { Activity, BrainCircuit, CalendarDays, Check, Clock, CornerDownLeft, Download, Dumbbell, FolderKanban, LayoutGrid, LineChart, Pencil, Search, Settings as SettingsIcon, Target, TrendingUp, ScanFace, Utensils, Wallet } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { CalcBar } from "@/components/CalcBar";
 import { startHealthSync } from "@/lib/native/health-sync";
@@ -21,9 +21,9 @@ import { NUTRITION_KEEP_FROM } from "@/lib/seed";
 import { requestPersistence } from "@/lib/storage-health";
 import { TrainCalendar } from "@/components/TrainCalendar";
 import { ChartsSheet } from "@/components/ChartsSheet";
+import { BackupSheet } from "@/components/BackupSheet";
 import { useKeyboardInset } from "@/lib/use-keyboard";
 import { useLiquidGlass } from "@/lib/use-liquid-glass";
-import { useBackupDownload } from "@/lib/use-backup";
 import { BodyView } from "@/components/views/BodyView";
 import { InsightsView } from "@/components/views/InsightsView";
 import { NutritionView } from "@/components/views/NutritionView";
@@ -210,9 +210,9 @@ export function AppShell() {
   // only copy that survives losing it. Burying the one control that writes it
   // three screens deep in Setup made the safest habit the least convenient
   // one; it is now two taps from wherever you are.
-  const { busy: savingBackup, download: saveBackup } = useBackupDownload();
-  const saveBackupRef = useRef(saveBackup);
-  saveBackupRef.current = saveBackup;
+  // Both open a small sheet: the file, or the same backup plus reports
+  // into the Obsidian vault (components/BackupSheet.tsx).
+  const [backupOpen, setBackupOpen] = useState(false);
 
   const [ready, setReady] = useState(false);
   // Swiping in from the left edge opens Habits.
@@ -407,7 +407,7 @@ export function AppShell() {
           st.setEditingDashboard(!st.editingDashboard);
           break;
         case "backup":
-          void saveBackupRef.current();
+          setBackupOpen(true);
           break;
         case "date":
           st.setActiveDate(a.date);
@@ -703,17 +703,12 @@ export function AppShell() {
               because pressing it hands you a file. */}
           <button
             type="button"
-            onClick={() => void saveBackup()}
-            disabled={savingBackup}
-            aria-label={savingBackup ? "Building the backup file" : "Save a backup file"}
-            title="Save a backup file"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface-2 text-muted active:bg-surface-3 disabled:opacity-60"
+            onClick={() => setBackupOpen(true)}
+            aria-label="Backup"
+            title="Backup"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface-2 text-muted active:bg-surface-3"
           >
-            {savingBackup ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Download className="size-3.5" />
-            )}
+            <Download className="size-3.5" />
           </button>
           <button
             type="button"
@@ -746,6 +741,7 @@ export function AppShell() {
         swipeEnabled={ready && !drawerOpen}
       />
       {chartsOpen && <ChartsSheet onClose={() => setChartsOpen(false)} />}
+      {backupOpen && <BackupSheet onClose={() => setBackupOpen(false)} />}
 
       {/* Selecting a past day changes what every tab reads. Without a standing
           indicator that is invisible, and the app looks like it ignored the tap. */}
