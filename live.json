@@ -1,11 +1,11 @@
 {
-  "version": "2.0.6",
-  "url": "https://cdn.jsdelivr.net/gh/user445879785/kite-bay-otter-topaz@45675d44f014afa4fee11af8b11ac7902789b122/SOMA-web-2.0.6.zip",
+  "version": "2.0.7",
+  "url": "https://cdn.jsdelivr.net/gh/user445879785/kite-bay-otter-topaz@e717251e06d28ac7301dcd96204fcff6b1ab5853/SOMA-web-2.0.7.zip",
   "mirrors": [
-    "https://raw.githubusercontent.com/user445879785/kite-bay-otter-topaz/45675d44f014afa4fee11af8b11ac7902789b122/SOMA-web-2.0.6.zip"
+    "https://raw.githubusercontent.com/user445879785/kite-bay-otter-topaz/e717251e06d28ac7301dcd96204fcff6b1ab5853/SOMA-web-2.0.7.zip"
   ],
-  "checksum": "832d03360325026b78d49f8b17b7ecdb1a0d9f825a959ceaab4787331db4210d",
+  "checksum": "fcda8b308ffdd9e0729fe0c4b7e0fd1bd1312bd6f934ee1cf8f52d6f40a2381b",
   "nativeSince": "2.0.3",
   "nativeHash": "9adc0dad6ae53db5157a620adda5598dd568dc03d1365c05d2cfb3abfe5614a0",
-  "date": "2026-12-16T11:41:57Z"
+  "date": "2026-12-16T12:31:37Z"
 }
