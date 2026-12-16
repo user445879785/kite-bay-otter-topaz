@@ -54,7 +54,7 @@ export function RoutineCodeSheet({ onClose }: { onClose: () => void }) {
       return;
     }
     setParsed(r.code);
-    setPlan(planImport(r.code, routines, useSoma.getState().allExercises()));
+    setPlan(planImport(r.code, routines, useSoma.getState().allExercises(), useSoma.getState().programs));
   };
 
   const apply = () => {
@@ -159,7 +159,24 @@ export function RoutineCodeSheet({ onClose }: { onClose: () => void }) {
                       {n} — replaces the one you have
                     </li>
                   ))}
+                  {(plan.programsAdded ?? []).map((n) => (
+                    <li key={`p-${n}`} className="flex gap-1.5">
+                      <Check className="mt-0.5 size-3 shrink-0 text-accent-text" />
+                      Programme: {n}
+                    </li>
+                  ))}
+                  {(plan.programsReplaced ?? []).map((n) => (
+                    <li key={`p-${n}`} className="flex gap-1.5 font-bold text-warn">
+                      <span aria-hidden>!</span>
+                      Programme: {n} — updates the one you have
+                    </li>
+                  ))}
                 </ul>
+                {(plan.programsAdded?.length ?? 0) + (plan.programsReplaced?.length ?? 0) > 0 && (
+                  <p className="mt-1.5 text-[0.65rem] leading-snug text-faint">
+                    The programme is added, not switched on. Pick it under Programme when you want to start it.
+                  </p>
+                )}
                 {plan.newExercises.length > 0 && (
                   <p className="mt-1.5 text-[0.65rem] leading-snug text-faint">
                     Brings {plan.newExercises.length} exercise

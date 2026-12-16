@@ -47,6 +47,21 @@ export interface RoutineCode {
   at?: number;
   /** Free text the sender can attach, shown before the import is applied. */
   note?: string;
+  /**
+   * Programmes (the weekly schedule) that use these routines. Optional: an
+   * older app drops this field and still imports the routines, so a code with
+   * a programme in it is never refused by a phone that cannot read one.
+   */
+  programs?: ProgramCode[];
+}
+
+/** A programme as it travels: no id, the receiver gives it one. */
+export interface ProgramCode {
+  name: string;
+  kind: "week" | "cycle";
+  /** Split names; for a week exactly 7, from Sunday. */
+  days: string[];
+  anchor?: string;
 }
 
 export const CODE_PREFIX = "SOMA-R1:";
@@ -206,10 +221,23 @@ export function cleanCode(raw: unknown): RoutineCode | null {
   const exercises = (Array.isArray(r.exercises) ? r.exercises : [])
     .filter((e): e is ExerciseDef => !!e && typeof (e as ExerciseDef).name === "string" && !!(e as ExerciseDef).name.trim());
 
+  const programs: ProgramCode[] = [];
+  for (const p of Array.isArray(r.programs) ? r.programs : []) {
+    if (!p || typeof p !== "object") continue;
+    const name = String((p as ProgramCode).name ?? "").trim();
+    const days = (Array.isArray((p as ProgramCode).days) ? (p as ProgramCode).days : [])
+      .map((d) => String(d ?? "").trim());
+    if (!name || !days.length) continue;
+    const kind = (p as ProgramCode).kind === "cycle" ? "cycle" : "week";
+    const anchor = typeof (p as ProgramCode).anchor === "string" ? (p as ProgramCode).anchor : undefined;
+    programs.push({ name, kind, days, ...(anchor ? { anchor } : {}) });
+  }
+
   return {
     v: 1,
     routines,
     exercises,
+    ...(programs.length ? { programs } : {}),
     ...(Number.isFinite(Number(r.at)) ? { at: Number(r.at) } : {}),
     ...(typeof r.note === "string" && r.note ? { note: r.note } : {}),
   };
@@ -229,6 +257,10 @@ export interface ImportPlan {
    * not the code. They still import; they just arrive as bare names.
    */
   unknown: string[];
+  /** Programmes this device does not have under that name. */
+  programsAdded?: string[];
+  /** Programmes it already has, which this code would update. */
+  programsReplaced?: string[];
 }
 
 /**
@@ -243,6 +275,7 @@ export function planImport(
   code: RoutineCode,
   haveRoutines: Record<string, unknown>,
   haveExercises: { name: string }[],
+  havePrograms: { name: string }[] = [],
 ): ImportPlan {
   const known = new Set((haveExercises ?? []).map((e) => e.name?.toLowerCase()));
   const supplied = new Map(
@@ -268,7 +301,13 @@ export function planImport(
       else unknown.push(it.name);
     }
   }
-  return { added, replaced, newExercises, unknown };
+  const programNames = new Set((havePrograms ?? []).map((p) => p.name?.toLowerCase()));
+  const programsAdded: string[] = [];
+  const programsReplaced: string[] = [];
+  for (const p of code.programs ?? []) {
+    (programNames.has(p.name.toLowerCase()) ? programsReplaced : programsAdded).push(p.name);
+  }
+  return { added, replaced, newExercises, unknown, programsAdded, programsReplaced };
 }
 
 /**
@@ -300,6 +339,8 @@ export function summarise(plan: ImportPlan): string {
   const n = plan.added.length + plan.replaced.length;
   bits.push(`${n} routine${n === 1 ? "" : "s"}`);
   if (plan.replaced.length) bits.push(`${plan.replaced.length} replaced`);
+  const np = (plan.programsAdded?.length ?? 0) + (plan.programsReplaced?.length ?? 0);
+  if (np) bits.push(`${np} programme${np === 1 ? "" : "s"}`);
   if (plan.newExercises.length) bits.push(`${plan.newExercises.length} new exercise${plan.newExercises.length === 1 ? "" : "s"}`);
   if (plan.unknown.length) bits.push(`${plan.unknown.length} unrecognised`);
   return bits.join(" · ");

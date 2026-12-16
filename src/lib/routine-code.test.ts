@@ -186,3 +186,30 @@ test("the summary counts what the sheet shows", () => {
   assert.match(s, /1 unrecognised/);
   assert.match(summarise({ added: ["a"], replaced: [], newExercises: [], unknown: [] }), /^1 routine$/);
 });
+
+// ------------------------------------------------------------ programmes --
+
+test("a programme travels with the routines and is planned by name", async () => {
+  const raw = {
+    v: 1,
+    routines: PUSH,
+    exercises: [],
+    programs: [{ name: "12 Week", kind: "week", days: ["Rest", "Push 1", "", "", "", "", ""] }, { name: "", days: ["x"] }],
+  };
+  const back = await decodeRoutines(JSON.stringify(raw));
+  assert.equal(back.ok, true);
+  if (!back.ok) return;
+  assert.equal(back.code.programs?.length, 1, "a nameless programme is dropped");
+  const fresh = planImport(back.code, {}, LIB, []);
+  assert.deepEqual(fresh.programsAdded, ["12 Week"]);
+  const again = planImport(back.code, {}, LIB, [{ name: "12 week" }]);
+  assert.deepEqual(again.programsReplaced, ["12 Week"]);
+  assert.match(summarise(fresh), /1 programme/);
+});
+
+test("a code without programmes plans none", async () => {
+  const back = await decodeRoutines(await encodeRoutines(PUSH, LIB));
+  if (!back.ok) return assert.fail();
+  assert.equal(back.code.programs, undefined);
+  assert.deepEqual(planImport(back.code, {}, LIB).programsAdded, []);
+});

@@ -44,7 +44,7 @@ import { asGoals, type Goal } from "./life-goals";
 import { asNotes, type Note } from "./notes";
 import { sessionBurn } from "./training-burn";
 import {
-  defaultProgram, loadActiveId, loadPrograms, resolveActiveProgram, saveActiveId,
+  defaultProgram, loadActiveId, loadPrograms, makeProgram, resolveActiveProgram, saveActiveId,
   savePrograms, type Program,
 } from "./programs";
 import { collectSideStores, restoreSideStores, type SideStores } from "./side-stores";
@@ -3028,7 +3028,7 @@ export const useSoma = create<SomaStore>()(
       },
 
       importRoutineCode: (code) => {
-        const plan = planImport(code, get().routines(), get().allExercises());
+        const plan = planImport(code, get().routines(), get().allExercises(), get().programs);
         // Definitions first. A routine saved before the exercises it names
         // exist would spend the moment in between resolving to stubs, and
         // anything that read it in that window (the glance, a session loaded
@@ -3047,6 +3047,27 @@ export const useSoma = create<SomaStore>()(
           if (at >= 0) removed.splice(at, 1);
         }
         get().patchSettings({ customRoutines: custom, customRoutinesRemoved: removed });
+
+        // Programmes after the routines they name. One with the same name is
+        // updated in place (same id), so if it is the active one the schedule
+        // moves with it; a new one is added but not switched to — choosing
+        // what the whole app is scheduled from stays the user's tap.
+        if (code.programs?.length) {
+          const next = [...get().programs];
+          for (const p of code.programs) {
+            const at = next.findIndex((q) => !q.builtIn && q.name.toLowerCase() === p.name.toLowerCase());
+            const made = makeProgram({
+              id: at >= 0 ? next[at].id : undefined,
+              name: p.name,
+              kind: p.kind,
+              days: p.days,
+              anchor: p.anchor,
+            });
+            if (at >= 0) next[at] = made;
+            else next.push(made);
+          }
+          get().setPrograms(next);
+        }
         return plan;
       },
 
