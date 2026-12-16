@@ -201,9 +201,8 @@ export function SyncSettings() {
               <span className="mb-1 block text-muted">Recovery code</span>
               <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-…" className={cn(field, "font-mono")} />
               <span className="mt-1 block text-faint">
-                “Join” replaces this device's synced data with your vault's. If you kept logging here while sync was
-                off, use “Join and keep my data”: both sides are merged. Days logged here keep this device's version;
-                anything else edited on both takes the vault's.
+                Joining merges: this device keeps everything it has and gets everything the vault has. Days logged
+                here keep this device's version; anything else edited on both takes the vault's. Nothing is deleted.
               </span>
             </label>
           )}
@@ -216,16 +215,6 @@ export function SyncSettings() {
             >
               {busy ? "Working…" : mode === "create" ? "I saved it — start syncing" : "Join"}
             </button>
-            {mode === "join" && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void start("merge")}
-                className="rounded-full border border-border bg-surface-2 px-4 py-2 font-bold disabled:opacity-50"
-              >
-                Join and keep my data
-              </button>
-            )}
             <button type="button" onClick={() => setMode("idle")} className="px-3 text-muted">
               Cancel
             </button>

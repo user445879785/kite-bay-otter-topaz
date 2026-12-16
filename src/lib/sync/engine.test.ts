@@ -35,11 +35,17 @@ test("phone creates, PC joins, edits flow both ways and merge", async () => {
 
   await phone.engine.enable(URL_, code, "create");
   await pc.engine.enable(URL_, code, "join");
-  assert.deepEqual(pc.get().todos, [{ id: "a", text: "Audit client X" }], "PC now has the phone's data, not its sample");
+  assert.deepEqual(
+    (pc.get().todos as { id: string }[]).map((t) => t.id).sort(),
+    ["a", "seed"],
+    "joining merges: the PC gets the phone's data and keeps its own",
+  );
   assert.equal((pc.get().settings as { uiScale: number }).uiScale, 0.9, "display size stays per device");
 
   // PC ticks the task; phone logs lunch. Both sync.
   pc.set({ ...pc.get(), todos: [{ id: "a", text: "Audit client X", done: true }] });
+  await pc.engine.sync();
+  await phone.engine.sync();
   phone.set({ ...phone.get(), nutrition: { "2026-10-04": { items: [{ name: "Oats" }, { name: "Rice" }] } } });
   await pc.engine.sync();
   await phone.engine.sync();
@@ -89,6 +95,7 @@ test("a pull can be undone, and the undo reaches the other device; later edits s
   pcHost.saveHistory = (h) => (hist = h);
   await phone.engine.enable(URL_, code, "create");
   await pc.engine.enable(URL_, code, "join");
+  hist = []; // joining is itself undoable; this test is about the pull after it
 
   // The phone (an old version, say) renames one task and deletes the other.
   phone.set({ todos: [{ id: "a", text: "WRONG" }] });
@@ -195,4 +202,47 @@ test("a device that kept logging with sync off can rejoin without losing either 
     assert.equal(s.settings.kcalTarget, 2800, "a setting changed while the phone was away is not undone by its stale copy");
     assert.equal(s.nutrition["2026-12-16"].items.length, 2, "where both logged the same day, the rejoining device's log wins");
   }
+});
+
+
+const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, min: i }));
+
+test("a device that lost its data refills from the vault instead of wiping the others", async () => {
+  const server = memoryStorage();
+  const code = secretToCode(newSecret());
+  const pc = device(server, { timeEntries: many(40) });
+  const phone = device(server, { timeEntries: [] });
+  await pc.engine.enable(URL_, code, "create");
+  await phone.engine.enable(URL_, code, "join");
+  assert.equal((phone.get().timeEntries as unknown[]).length, 40);
+
+  pc.set({ timeEntries: [] }); // storage cleared, sync settings kept
+  await pc.engine.sync();
+  await phone.engine.sync();
+  assert.equal((phone.get().timeEntries as unknown[]).length, 40, "the wipe never reached the phone");
+  await pc.engine.sync();
+  assert.equal((pc.get().timeEntries as unknown[]).length, 40, "and the PC got everything back");
+
+  // An ordinary deletion still goes through.
+  pc.set({ timeEntries: many(39) });
+  await pc.engine.sync();
+  await phone.engine.sync();
+  assert.equal((phone.get().timeEntries as unknown[]).length, 39);
+});
+
+test("a mass deletion arriving from another device is not applied, and is undone everywhere", async () => {
+  const server = memoryStorage();
+  const code = secretToCode(newSecret());
+  const pc = device(server, { timeEntries: many(40) });
+  const phone = device(server, { timeEntries: [] });
+  await pc.engine.enable(URL_, code, "create");
+  await phone.engine.enable(URL_, code, "join");
+  // Simulate an older build that does send the wipe: push deletes by hand.
+  const old = phone.engine as unknown as { push(m: unknown): Promise<void>; meta(): unknown };
+  phone.set({ timeEntries: [] });
+  await old.push(phone.engine.meta());
+  await pc.engine.sync();
+  assert.equal((pc.get().timeEntries as unknown[]).length, 40, "the PC kept its entries");
+  await phone.engine.sync();
+  assert.equal((phone.get().timeEntries as unknown[]).length, 40, "and sent them back out");
 });

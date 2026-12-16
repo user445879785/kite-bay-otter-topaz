@@ -93,6 +93,14 @@ export function hash(s: string): string {
 
 const BATCH = 200;
 
+/**
+ * More deletions than this in one go is not someone tidying up: it is a
+ * device whose storage was cleared, reset or swapped for an empty one. Such a
+ * wipe is never sent to the other devices, nor applied when it comes from one;
+ * the missing records are fetched back instead.
+ */
+export const MASS_DELETE = 20;
+
 /** A record that is one day's entry in a date-keyed map ("nutrition/2026-12-16"). */
 const DATED = /^[A-Za-z]+\/\d{4}-\d{2}-\d{2}$/;
 
@@ -134,9 +142,8 @@ export class SyncEngine {
 
   /**
    * Start syncing. "create" makes this device's data the vault's starting
-   * point; "join" replaces this device's synced data with the vault's;
-   * "merge" joins but keeps this device's data, for a device that kept
-   * logging while its sync was off:
+   * point; "join" (and its old name "merge") adds this device to the vault
+   * WITHOUT wiping anything on either side — joining never deletes:
    *
    *   - what only the vault has comes here,
    *   - what only this device has goes to the vault,
@@ -153,18 +160,7 @@ export class SyncEngine {
     this.keys = null;
     this.access = null;
     await this.ready(meta);
-    if (mode === "join") {
-      const envs = await this.pullAll(meta);
-      const remote = new Map<string, Envelope>();
-      for (const e of newerThan(envs, new Map())) remote.set(e.key, e);
-      const local = toRecords(this.host.read());
-      const changes: Change[] = [];
-      for (const [k, e] of remote) if (local.get(k) !== (e.value ?? undefined)) changes.push({ key: k, value: e.value });
-      for (const k of local.keys()) if (!remote.has(k)) changes.push({ key: k, value: null });
-      this.host.write(applyChanges(this.host.read(), changes));
-      for (const [k, e] of remote) if (e.value !== null) meta.known[k] = { h: hash(e.value), t: e.t, d: e.device };
-    }
-    if (mode === "merge") {
+    if (mode === "join" || mode === "merge") {
       const envs = await this.pullAll(meta);
       const remote = new Map<string, Envelope>();
       for (const e of newerThan(envs, new Map())) if (e.value !== null) remote.set(e.key, e);
@@ -222,6 +218,15 @@ export class SyncEngine {
       if (!meta) return;
       try {
         await this.ready(meta);
+        // Records gone from here by the dozen: refill them from the vault
+        // rather than tell every other device to delete them.
+        const local = toRecords(this.host.read());
+        const state = this.host.read();
+        const gone = Object.keys(meta.known).filter((k) => !local.has(k) && fieldOf(k) in state);
+        if (gone.length > MASS_DELETE) {
+          for (const k of gone) delete meta.known[k];
+          meta.seq = 0;
+        }
         await this.pull(meta);
         await this.push(meta);
         meta.lastSync = Date.now();
@@ -377,7 +382,17 @@ export class SyncEngine {
     const seen = new Map(Object.entries(meta.known).map(([k, v]) => [k, { t: v.t, device: v.d }]));
     const local = toRecords(this.host.read());
     const dirty = this.dirty(meta, local, this.host.read());
-    const fresh = newerThan(envs, seen).filter((e) => e.device !== meta.device && !dirty.has(e.key));
+    // This device's own records come back only when it has lost track of them
+    // (a refill after a wipe); otherwise they are already here.
+    let fresh = newerThan(envs, seen).filter((e) => (e.device !== meta.device || !(e.key in meta.known)) && !dirty.has(e.key));
+    // Another device wiping records by the dozen is a wipe, not an edit: keep
+    // them here and send them back out as the newest, so that device refills.
+    const wiped = fresh.filter((e) => e.value === null && local.has(e.key));
+    if (wiped.length > MASS_DELETE) {
+      for (const e of wiped) meta.known[e.key] = { h: "", t: e.t, d: e.device };
+      const skip = new Set(wiped.map((e) => e.key));
+      fresh = fresh.filter((e) => !skip.has(e.key));
+    }
     if (!fresh.length) return;
     const changes = fresh
       .map((e) => ({ key: e.key, before: local.get(e.key) ?? null, after: e.value }))
