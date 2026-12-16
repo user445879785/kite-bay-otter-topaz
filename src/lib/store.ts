@@ -117,6 +117,7 @@ import {
 import { cleanTrade, newTradeId, type Trade, type TradeDraft } from "./trading";
 import { exercisesToAdd, planImport, type ImportPlan, type RoutineCode } from "./routine-code";
 import { lastSetAt, lastTimeFor } from "./last-time";
+import { canonicalExercise, lastVariantFor, liftName, mergeExercises } from "./exercise-variants";
 
 /**
  * A blank day.
@@ -496,6 +497,14 @@ export interface SomaStore {
   cycleGrip: (exIdx: number, setIdx: number) => void;
   cycleSuperset: (exIdx: number) => void;
   swapExercise: (exIdx: number, name: string) => void;
+  /**
+   * Pick the tool or attachment for an exercise on the sheet. With nothing
+   * ticked yet the sets are laid out again from that variant's last time; a
+   * name not in the exercise's list is added to it.
+   */
+  setExerciseVariant: (exIdx: number, variant: string | undefined) => void;
+  /** The exercise clean-up (lib/exercise-variants.ts): in full once, then only for sessions logged under an old name. Null when nothing changed. */
+  runExerciseMerge: () => { renamed: number; folded: number; dropped: number } | null;
   snapshot: () => void;
   undo: () => void;
   redo: () => void;
@@ -2357,7 +2366,7 @@ export const useSoma = create<SomaStore>()(
         let top: WorkoutSet | null = null;
         for (const session of Object.values(get().history)) {
           if (!session?.exercises || (session.timestamp || 0) < latest) continue;
-          const match = session.exercises.find((e) => e.name.toLowerCase() === name.toLowerCase());
+          const match = session.exercises.find((e) => liftName(e).toLowerCase() === name.toLowerCase());
           if (!match) continue;
           const completed = match.sets.filter((s) => s.type !== "warmup" && s.done);
           if (!completed.length) continue;
@@ -2596,6 +2605,59 @@ export const useSoma = create<SomaStore>()(
         const next = makeSessionEx(name, get().allExercises(), get());
         const exercises = get().live.exercises.map((ex, i) => (i === exIdx ? next : ex));
         set({ live: { ...get().live, exercises } });
+      },
+      setExerciseVariant: (exIdx, variant) => {
+        const cur = get().live.exercises[exIdx];
+        if (!cur) return;
+        const v = variant?.trim() || undefined;
+        if ((cur.variant ?? undefined) === v) return;
+        get().snapshot();
+        // A new variant joins the exercise's list, so it is offered next time
+        // and on the other devices.
+        if (v) {
+          const db = get().allExercises();
+          const def = db.find((d) => d.name === cur.name);
+          if (def && !(def.variants ?? []).includes(v)) {
+            const rest = get().customExercises.filter((c) => c.name !== def.name);
+            set({ customExercises: [...rest, { ...def, variants: [...(def.variants ?? []), v] }] });
+          }
+        }
+        const started = cur.sets.some((x) => x.done);
+        const next: SessionExercise = started
+          ? { ...cur, variant: v }
+          : { ...makeSessionEx(cur.name, get().allExercises(), get(), v ?? null), supersetGroup: cur.supersetGroup };
+        if (!v) delete next.variant;
+        const exercises = get().live.exercises.map((ex, i) => (i === exIdx ? next : ex));
+        set({ live: { ...get().live, exercises } });
+      },
+      runExerciseMerge: () => {
+        const st = get();
+        const again = !!st.settings.exerciseMerge;
+        const r = mergeExercises(
+          {
+            history: st.history,
+            customExercises: st.customExercises,
+            customRoutines: st.settings.customRoutines,
+            live: st.live,
+          },
+          BASE_EXERCISE_DB as ExerciseDef[],
+        );
+        const counts = { renamed: r.renamed, folded: r.folded, dropped: r.dropped };
+        if (again) {
+          // Already done once: only sessions that arrived since under an old
+          // name (logged on a device that had not updated) are put right. The
+          // library and routines are yours again, so they are left alone.
+          if (!r.renamed && !r.folded && !r.dropped) return null;
+          set({ history: r.history, ...(r.liveExercises ? { live: { ...st.live, exercises: r.liveExercises } } : {}) });
+          return counts;
+        }
+        set({
+          history: r.history,
+          customExercises: r.customExercises,
+          settings: { ...st.settings, exerciseMerge: 1, ...(r.customRoutines ? { customRoutines: r.customRoutines } : {}) },
+          ...(r.liveExercises ? { live: { ...st.live, exercises: r.liveExercises } } : {}),
+        });
+        return counts;
       },
       snapshot: () => {
         const live = get().live;
@@ -3495,7 +3557,22 @@ function makeExerciseDef(name: string, muscle?: string, img?: string, tier?: str
   };
 }
 
-function makeSessionEx(name: string, db: ExerciseDef[], store: SomaStore): SessionExercise {
+function makeSessionEx(
+  rawName: string,
+  db: ExerciseDef[],
+  store: SomaStore,
+  /** The variant to lay out; null for none; unset starts from the one used last time. */
+  pick?: string | null,
+): SessionExercise {
+  // Programmes still name the old exercises ("Cable Triceps Pushdown
+  // (Straight/V)"); they load as the merged exercise with its variant.
+  const canon = canonicalExercise(rawName, db);
+  const name = canon.name;
+  const variant =
+    pick === null
+      ? undefined
+      : (pick ?? canon.variant ?? lastVariantFor(store.history, name, store.live?.forDate ?? store.live?.date));
+  const lift = liftName({ name, variant });
   const known = db.find((e) => e.name === name);
   // An exercise the database does not have still trains something. The stub
   // used to carry an empty targetKeys, which left the set-rating sheet with no
@@ -3517,8 +3594,8 @@ function makeSessionEx(name: string, db: ExerciseDef[], store: SomaStore): Sessi
   // set of the last session, so every set in the new one was prefilled with
   // the top set — which asks for a back-off set at the top set's weight, and
   // then reads the inevitable miss as a stall. Set N is built from set N.
-  const lastTime = lastTimeFor(store.history, name, store.live?.forDate ?? store.live?.date);
-  const last = lastTime?.sets[0] ?? store.lastPerformance(name);
+  const lastTime = lastTimeFor(store.history, lift, store.live?.forDate ?? store.live?.date);
+  const last = lastTime?.sets[0] ?? store.lastPerformance(lift);
 
   const proj = SomaIntelligenceEngine.getProgramProjectedDay(
     new Date(),
@@ -3552,6 +3629,7 @@ function makeSessionEx(name: string, db: ExerciseDef[], store: SomaStore): Sessi
 
   return {
     name: data.name,
+    ...(variant ? { variant } : {}),
     muscle: data.muscle,
     subTarget: data.subTarget,
     targetKeys: data.targetKeys || [],
@@ -3560,7 +3638,7 @@ function makeSessionEx(name: string, db: ExerciseDef[], store: SomaStore): Sessi
     tier: data.tier,
     isAxial: !!data.isAxial,
     isBW: !!data.isBW,
-    usesBar: exerciseUsesBar(data.name),
+    usesBar: exerciseUsesBar(lift),
     barWeight: store.settings.barWeight,
     supersetGroup: "",
     sets,

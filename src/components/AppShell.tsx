@@ -464,6 +464,10 @@ export function AppShell() {
     const result = useSoma.persist.rehydrate();
     void Promise.resolve(result).then(() => {
       ensureSeed();
+      // Old exercise names folded into one exercise with variants. In full
+      // once (synced, so the other devices get the result rather than running
+      // it); after that only sessions that arrive under an old name.
+      useSoma.getState().runExerciseMerge();
       // Runs every boot, not only on a fresh install, so foods added to the
       // seed later still reach an app that was seeded long ago.
       mergeCustomFoods();

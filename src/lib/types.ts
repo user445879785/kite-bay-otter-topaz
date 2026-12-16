@@ -62,6 +62,12 @@ export interface WorkoutSet {
 
 export interface SessionExercise {
   name: string;
+  /**
+   * The tool or attachment ("Rope", "Straight bar"), when the exercise has
+   * more than one way of doing it. Records and "last time" are kept per
+   * variant; volume counts under the exercise. See lib/exercise-variants.ts.
+   */
+  variant?: string;
   muscle: string;
   subTarget: string;
   targetKeys: string[];
@@ -575,6 +581,8 @@ export interface Settings {
    * deleted is deleted.
    */
   nutritionPurgedBefore?: string;
+  /** 1 once the exercise clean-up (lib/exercise-variants.ts) has run. Synced, so it runs on one device only. */
+  exerciseMerge?: number;
 }
 
 export interface LiveSession {
@@ -642,6 +650,8 @@ export interface ExerciseDef {
   photoId?: string;
   /** Remote image (Muscle & Strength CDN) shown until the user sets their own photo. */
   img?: string;
+  /** The ways it can be done, offered in the dropdown on the training card. */
+  variants?: string[];
 }
 
 /**

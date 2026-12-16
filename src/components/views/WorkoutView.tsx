@@ -35,6 +35,8 @@ import { latestWeight } from "@/lib/rings";
 import type { SessionExercise } from "@/lib/types";
 import { WorkoutTimeCard } from "@/components/WorkoutTimeCard";
 import { StrengthCard } from "@/components/StrengthCard";
+import { VariantPicker } from "@/components/VariantPicker";
+import { liftName, variantsOf } from "@/lib/exercise-variants";
 import { totalSleepHours } from "@/lib/naps";
 
 const SUPERSET_COLOR: Record<string, string> = {
@@ -82,6 +84,7 @@ export function WorkoutView() {
   const quickRateFeeder = useSoma((s) => s.quickRateFeeder);
   const cycleGrip = useSoma((s) => s.cycleGrip);
   const cycleSuperset = useSoma((s) => s.cycleSuperset);
+  const setExerciseVariant = useSoma((s) => s.setExerciseVariant);
   const swapExercise = useSoma((s) => s.swapExercise);
   const undo = useSoma((s) => s.undo);
   const redo = useSoma((s) => s.redo);
@@ -823,7 +826,9 @@ export function WorkoutView() {
       )}
 
       {live.exercises.map((ex, exIdx) => {
-        const last = useSoma.getState().lastPerformance(ex.name);
+        // Each variant keeps its own numbers: a rope day is not compared with a bar day.
+        const lift = liftName(ex);
+        const last = useSoma.getState().lastPerformance(lift);
         // The whole of the previous session for this lift, set by set. Excludes
         // the day being logged so an edited or backfilled session cannot end up
         // comparing against itself.
@@ -831,7 +836,7 @@ export function WorkoutView() {
         // backfilling, otherwise the day it was opened. Getting this wrong makes
         // an edited session its own history and offers you back what you just
         // typed as though it were last week.
-        const lastTime = lastTimeFor(history, ex.name, live.forDate ?? live.date ?? todayKey);
+        const lastTime = lastTimeFor(history, lift, live.forDate ?? live.date ?? todayKey);
         const keys = ex.targetKeys || [];
         const muscleR = keys.length
           ? Math.min(...keys.map((k) => readinessMap[k]?.recovery ?? 100))
@@ -847,7 +852,7 @@ export function WorkoutView() {
         // for the kit and the reps. See lib/strength-transfer.ts.
         const filing = live.forDate ?? live.date ?? todayKey;
         const ownBest = lastTime?.sets.reduce((m, s) => ((Number(s.weight) || 0) > (Number(m.weight) || 0) ? s : m), lastTime.sets[0]!);
-        const transfer = transferFor(ex.name, history, {
+        const transfer = transferFor(lift, history, {
           before: filing,
           isBW: ex.isBW,
           ownLast: lastTime && ownBest ? { reps: Number(ownBest.reps) || 0, at: lastTime.date } : null,
@@ -892,8 +897,16 @@ export function WorkoutView() {
                   PAGE — which is why every card on the tab looked cut off at
                   the right edge rather than just this one. */}
               <div className="min-w-0">
-                <div className="font-display text-[0.95rem] font-bold">
-                  {exIdx + 1}. {ex.name}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div className="font-display text-[0.95rem] font-bold">
+                    {exIdx + 1}. {ex.name}
+                  </div>
+                  <VariantPicker
+                    label={ex.name}
+                    value={ex.variant}
+                    options={variantsOf(ex.name, db, history)}
+                    onChange={(v) => setExerciseVariant(exIdx, v)}
+                  />
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {ex.supersetGroup && (
@@ -944,7 +957,7 @@ export function WorkoutView() {
                 {transfer && (
                   <div className="mt-1 text-muted">
                     From {transfer.from.name} · {transfer.from.weight} {settings.unit} × {transfer.from.reps} on {transfer.from.at}
-                    {perHand(ex.name) ? " · each hand" : ""} ·{" "}
+                    {perHand(lift) ? " · each hand" : ""} ·{" "}
                     {transfer.learned ? "your own ratio for this variation" : "standard ratio until you've done it once"}
                   </div>
                 )}

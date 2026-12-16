@@ -25,6 +25,7 @@
  */
 
 import { exerciseKey } from "./exercise-key.ts";
+import { liftName } from "./exercise-variants.ts";
 import type { HistorySession, WorkoutSet } from "./types.ts";
 
 export type Implement = "barbell" | "ez" | "dumbbell" | "kettlebell" | "smith" | "machine" | "cable" | "bodyweight";
@@ -219,22 +220,24 @@ export function strengthGroups(history: Record<string, HistorySession>, before?:
   for (const [date, session] of sessions) {
     for (const ex of session.exercises) {
       if (ex.isBW) continue;
-      const group = groupOf(ex.name);
+      // Each variant is its own lift with its own ratio to the group.
+      const name = liftName(ex);
+      const group = groupOf(name);
       if (!group) continue;
-      const best = bestSet(ex.name, ex.sets ?? []);
+      const best = bestSet(name, ex.sets ?? []);
       if (!best) continue;
-      const key = variantKey(ex.name, ex.isBW);
+      const key = variantKey(name, ex.isBW);
       const at = date;
       let g = out.get(group.id);
       if (!g) {
-        const ratio = defaultRatio(ex.name, ex.isBW);
+        const ratio = defaultRatio(name, ex.isBW);
         g = {
           group,
           strength: best.e1 / ratio,
           timeline: [],
           points: [],
-          ratios: new Map([[key, { name: ex.name, ratio, learned: true }]]),
-          last: { name: ex.name, set: best.set, at },
+          ratios: new Map([[key, { name: name, ratio, learned: true }]]),
+          last: { name: name, set: best.set, at },
         };
         out.set(group.id, g);
       } else {
@@ -245,14 +248,14 @@ export function strengthGroups(history: Record<string, HistorySession>, before?:
         } else {
           // A switch. Predicted from the group's strength; the surprise is
           // half the kit, half you.
-          const ratio = known?.ratio ?? defaultRatio(ex.name, ex.isBW);
+          const ratio = known?.ratio ?? defaultRatio(name, ex.isBW);
           const surprise = Math.sqrt(best.e1 / (g.strength * ratio));
-          g.ratios.set(key, { name: ex.name, ratio: ratio * surprise, learned: true });
+          g.ratios.set(key, { name: name, ratio: ratio * surprise, learned: true });
           g.strength *= surprise;
         }
-        g.last = { name: ex.name, set: best.set, at };
+        g.last = { name: name, set: best.set, at };
       }
-      g.timeline.push({ at, strength: g.strength, exercise: ex.name });
+      g.timeline.push({ at, strength: g.strength, exercise: name });
       g.points.push({ at, key, e1: best.e1 });
     }
   }

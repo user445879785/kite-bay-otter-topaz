@@ -13,6 +13,7 @@
 
 import type { HistorySession, WorkoutSet } from "./types.ts";
 import { confoundedByDay } from "./training-feedback.ts";
+import { liftName } from "./exercise-variants.ts";
 
 export interface LastTime {
   date: string;
@@ -25,6 +26,8 @@ export interface LastTime {
 
 /**
  * The most recent session containing this exercise, excluding one date.
+ * `name` is the lift name (lib/exercise-variants.ts `liftName`), so a variant
+ * is looked up on its own.
  *
  * `excludeDate` is what stops today comparing against itself. Re-opening a
  * session already saved — which backfilling and editing both do — would
@@ -49,7 +52,8 @@ export function lastTimeFor(
   let bad: LastTime | null = null;
   for (const [date, session] of Object.entries(history)) {
     if (date === excludeDate || !session?.exercises) continue;
-    const match = session.exercises.find((e) => e.name.trim().toLowerCase() === wanted);
+    // By variant, not just exercise: last week's rope is no target for today's bar.
+    const match = session.exercises.find((e) => liftName(e).trim().toLowerCase() === wanted);
     if (!match) continue;
     const sets = match.sets.filter((s) => s.type !== "warmup" && s.done);
     if (!sets.length) continue;
