@@ -47,7 +47,7 @@ export function SyncSettings() {
   const [busy, setBusy] = useState(false);
   const [showCode, setShowCode] = useState(false);
 
-  const start = async (how: "create" | "join") => {
+  const start = async (how: "create" | "join" | "merge") => {
     if (!/^(https:\/\/|http:\/\/localhost)/.test(url.trim())) {
       toast.error("Paste the server address (it starts with https://).");
       return;
@@ -55,7 +55,13 @@ export function SyncSettings() {
     setBusy(true);
     try {
       await syncEngine.enable(url, code, how);
-      toast.success(how === "create" ? "Sync is on — keep the recovery code safe" : "Joined — this device now has your data");
+      toast.success(
+        how === "create"
+          ? "Sync is on — keep the recovery code safe"
+          : how === "merge"
+            ? "Joined — this device kept its data and sent it to your others"
+            : "Joined — this device now has your data",
+      );
       setMode("idle");
       setShowCode(how === "create");
     } catch (err) {
@@ -194,10 +200,14 @@ export function SyncSettings() {
             <label className="block">
               <span className="mb-1 block text-muted">Recovery code</span>
               <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-…" className={cn(field, "font-mono")} />
-              <span className="mt-1 block text-faint">This device's synced data is replaced by your vault's.</span>
+              <span className="mt-1 block text-faint">
+                “Join” replaces this device's synced data with your vault's. If you kept logging here while sync was
+                off, use “Join and keep my data”: both sides are merged. Days logged here keep this device's version;
+                anything else edited on both takes the vault's.
+              </span>
             </label>
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={busy}
@@ -206,6 +216,16 @@ export function SyncSettings() {
             >
               {busy ? "Working…" : mode === "create" ? "I saved it — start syncing" : "Join"}
             </button>
+            {mode === "join" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void start("merge")}
+                className="rounded-full border border-border bg-surface-2 px-4 py-2 font-bold disabled:opacity-50"
+              >
+                Join and keep my data
+              </button>
+            )}
             <button type="button" onClick={() => setMode("idle")} className="px-3 text-muted">
               Cancel
             </button>

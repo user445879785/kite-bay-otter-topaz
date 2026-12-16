@@ -155,3 +155,44 @@ test("the server keeps backups for 30 days and refuses junk", async () => {
   const again = (await (await h(new Request("https://s/v1/backups", { headers }), store)).json()) as { items: { day: string }[] };
   assert.deepEqual(again.items.map((b) => b.day), ["2999-01-01"]);
 });
+
+test("a device that kept logging with sync off can rejoin without losing either side", async () => {
+  const server = memoryStorage();
+  const code = secretToCode(newSecret());
+  const pc = device(server, {
+    todos: [{ id: "a", text: "shared" }],
+    nutrition: { "2026-10-27": { items: [{ name: "Oats" }] } },
+    settings: { kcalTarget: 2500 },
+    timeEntries: [],
+  });
+  await pc.engine.enable(URL_, code, "create");
+
+  // Weeks apart: the PC logs time and a meal; the phone, sync off, logs workouts and the same day's food.
+  pc.set({
+    ...pc.get(),
+    timeEntries: [{ id: "t1", min: 30 }],
+    todos: [{ id: "a", text: "shared, edited on the PC" }],
+    settings: { kcalTarget: 2800 },
+    nutrition: { "2026-10-27": { items: [{ name: "Oats" }] }, "2026-12-16": { items: [{ name: "PC lunch" }] } },
+  });
+  await pc.engine.sync();
+  const phone = device(server, {
+    todos: [{ id: "a", text: "shared" }, { id: "b", text: "phone only" }],
+    nutrition: { "2026-10-27": { items: [{ name: "Oats" }] }, "2026-12-16": { items: [{ name: "Phone breakfast" }, { name: "Phone lunch" }] } },
+    history: { "2026-12-10": { lifts: 5 } },
+    settings: { kcalTarget: 2500 },
+    timeEntries: [],
+  });
+
+  await phone.engine.enable(URL_, code, "merge");
+  await pc.engine.sync();
+
+  for (const d of [phone, pc]) {
+    const s = d.get() as Record<string, any>;
+    assert.deepEqual(s.timeEntries, [{ id: "t1", min: 30 }], "the PC's work reached the phone and stayed on the PC");
+    assert.deepEqual(s.history, { "2026-12-10": { lifts: 5 } }, "the phone's workouts reached the PC");
+    assert.deepEqual(s.todos, [{ id: "a", text: "shared, edited on the PC" }, { id: "b", text: "phone only" }]);
+    assert.equal(s.settings.kcalTarget, 2800, "a setting changed while the phone was away is not undone by its stale copy");
+    assert.equal(s.nutrition["2026-12-16"].items.length, 2, "where both logged the same day, the rejoining device's log wins");
+  }
+});

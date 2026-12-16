@@ -93,6 +93,9 @@ export function hash(s: string): string {
 
 const BATCH = 200;
 
+/** A record that is one day's entry in a date-keyed map ("nutrition/2026-12-16"). */
+const DATED = /^[A-Za-z]+\/\d{4}-\d{2}-\d{2}$/;
+
 export class SyncEngine {
   private keys: SyncKeys | null = null;
   private access: { vault: string; token: string } | null = null;
@@ -131,9 +134,19 @@ export class SyncEngine {
 
   /**
    * Start syncing. "create" makes this device's data the vault's starting
-   * point; "join" replaces this device's synced data with the vault's.
+   * point; "join" replaces this device's synced data with the vault's;
+   * "merge" joins but keeps this device's data, for a device that kept
+   * logging while its sync was off:
+   *
+   *   - what only the vault has comes here,
+   *   - what only this device has goes to the vault,
+   *   - where both hold a different version of a day's log (food, workout…),
+   *     this device's wins and goes out as the newest (the others can undo it
+   *     from their sync history); for anything else the vault's wins (undoable
+   *     here), since it was most likely edited on the devices that kept syncing,
+   *   - lists keep this device's order, with the vault's extra items after.
    */
-  async enable(url: string, code: string, mode: "create" | "join"): Promise<void> {
+  async enable(url: string, code: string, mode: "create" | "join" | "merge"): Promise<void> {
     if (!codeToSecret(code)) throw new Error("That code is not valid — check for a typo.");
     const device = Math.random().toString(36).slice(2, 10);
     const meta: SyncMeta = { url: url.trim(), code, device, seq: 0, known: {} };
@@ -150,6 +163,44 @@ export class SyncEngine {
       for (const k of local.keys()) if (!remote.has(k)) changes.push({ key: k, value: null });
       this.host.write(applyChanges(this.host.read(), changes));
       for (const [k, e] of remote) if (e.value !== null) meta.known[k] = { h: hash(e.value), t: e.t, d: e.device };
+    }
+    if (mode === "merge") {
+      const envs = await this.pullAll(meta);
+      const remote = new Map<string, Envelope>();
+      for (const e of newerThan(envs, new Map())) if (e.value !== null) remote.set(e.key, e);
+      const local = toRecords(this.host.read());
+      const changes: { key: string; before: string | null; after: string | null }[] = [];
+      for (const [k, e] of remote) {
+        const mine = local.get(k);
+        if (mine === e.value) {
+          meta.known[k] = { h: hash(e.value!), t: e.t, d: e.device };
+        } else if (mine === undefined) {
+          changes.push({ key: k, before: null, after: e.value });
+          meta.known[k] = { h: hash(e.value!), t: e.t, d: e.device };
+        } else if (k.endsWith("@order")) {
+          // Both orders, so no item ends up last-for-no-reason; sent out as new.
+          const a = JSON.parse(mine) as unknown;
+          const b = JSON.parse(e.value!) as unknown;
+          if (Array.isArray(a) && Array.isArray(b)) {
+            const merged = JSON.stringify([...a, ...b.filter((id) => !a.includes(id))]);
+            if (merged !== mine) changes.push({ key: k, before: mine, after: merged });
+          }
+          meta.known[k] = { h: "", t: e.t, d: e.device };
+        } else if (DATED.test(k)) {
+          // A day's log (food, a workout…): what was logged here wins, and goes
+          // out newer than the vault's — the vault's time is remembered for that.
+          meta.known[k] = { h: "", t: e.t, d: e.device };
+        } else {
+          // Everything else (settings, habits, to-dos…) was most likely edited
+          // since on the devices that stayed in sync, so the vault's wins.
+          changes.push({ key: k, before: mine, after: e.value });
+          meta.known[k] = { h: hash(e.value!), t: e.t, d: e.device };
+        }
+      }
+      if (changes.length) {
+        this.host.saveHistory?.(trimHistory([...(this.host.loadHistory?.() ?? []), { at: Date.now(), from: [...new Set(changes.map((c) => remote.get(c.key)?.device ?? ""))], changes }]));
+        this.host.write(applyChanges(this.host.read(), changes.map((c) => ({ key: c.key, value: c.after }))));
+      }
     }
     this.host.save(meta);
     await this.push(meta);
