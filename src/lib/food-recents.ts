@@ -109,3 +109,15 @@ export function mealItems(
 ): FoodItem[] {
   return (nutrition[date]?.items ?? []).filter((i) => i.meal === meal);
 }
+
+/**
+ * A logged food made fit to log again on another day.
+ *
+ * The copy drops when the original was logged and eaten. `eatenAt` is the lock
+ * that marks a food as confirmed — carried over, yesterday's breakfast would
+ * land on today already locked and already timed, with yesterday's clock.
+ */
+export function copyForToday(item: FoodItem, meal: string): FoodItem {
+  const { loggedAt: _logged, eatenAt: _eaten, ...rest } = item;
+  return { ...rest, meal };
+}

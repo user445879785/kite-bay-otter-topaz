@@ -35,7 +35,8 @@ import { rebalance } from "@/lib/rebalance";
 import { eatBack, sessionBurn } from "@/lib/training-burn";
 import { nextDates, suggestDay, suggestWeek } from "@/lib/meal-suggest";
 import { QuickAddSheet } from "@/components/QuickAddSheet";
-import { lastMealDate, mealItems, recentFoods } from "@/lib/food-recents";
+import { copyForToday, lastMealDate, mealItems, recentFoods } from "@/lib/food-recents";
+import { shiftDate } from "@/lib/date-label";
 import { HUNGER_LABEL, hungerNote, hungerOn, type HungerEntry } from "@/lib/hunger";
 import { tapLight, tapMedium } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
@@ -887,6 +888,10 @@ export function NutritionView({ initialSub = "dash" }: { initialSub?: "dash" | "
                 )}
               </span>
             </button>
+            {/* Outside `open`: a closed card is where you notice the meal
+                is missing, and the offer should not need a tap to find. An
+                empty meal gets the fuller offer inside the card instead. */}
+            {(group.length > 0 || plannedGroup.length > 0 || !open) && <CopyYesterday meal={m} />}
             {open && (
               <div className="mt-3 space-y-1.5">
                 {group.length === 0 && plannedGroup.length === 0 && <RepeatMeal meal={m} />}
@@ -1214,6 +1219,7 @@ function RepeatMeal({ meal }: { meal: string }) {
   }
 
   const kcal = Math.round(items.reduce((a, i) => a + i.cals, 0));
+  const label = from === shiftDate(activeDate, -1) ? "yesterday's" : `${from}'s`;
   return (
     <div className="py-1 text-center">
       <div className="mb-1.5 text-xs text-faint">Nothing logged</div>
@@ -1222,14 +1228,59 @@ function RepeatMeal({ meal }: { meal: string }) {
         onClick={() => {
           // Copied, not referenced: editing today's portion must not rewrite
           // what was eaten on the day it came from.
-          for (const item of items) addFood({ ...item, meal });
-          toast.success(`Repeated ${meal.toLowerCase()} from ${from}`);
+          for (const item of items) addFood(copyForToday(item, meal));
+          tapLight();
+          toast.success(`Copied ${label} ${meal.toLowerCase()}`);
         }}
         className="rounded-full border border-border bg-surface-2 px-3 py-1.5 text-xs font-bold text-accent-text"
       >
-        Repeat {from} · {items.length} item{items.length === 1 ? "" : "s"} · {kcal} kcal
+        Copy {label} {meal.toLowerCase()} · {items.length} item{items.length === 1 ? "" : "s"} · {kcal} kcal
       </button>
     </div>
+  );
+}
+
+/**
+ * Copy yesterday's version of this meal onto the day you are looking at.
+ *
+ * RepeatMeal covers an empty, open card. This is the one-tap version for
+ * everywhere else: a collapsed card, or a meal you have already started and
+ * want to top up with what you had yesterday. It only ever offers the day
+ * before — "yesterday's breakfast" is the thing people reach for, and a
+ * button that names a date three days back reads as a different action.
+ */
+function CopyYesterday({ meal }: { meal: string }) {
+  const nutrition = useSoma((s) => s.nutrition);
+  const activeDate = useSoma((s) => s.activeDate);
+  const addFood = useSoma((s) => s.addFood);
+
+  const yesterday = shiftDate(activeDate, -1);
+  const items = mealItems(nutrition, yesterday, meal);
+  if (items.length === 0) return null;
+  // Already copied (or eaten the same again): the offer goes, so a second
+  // tap cannot quietly double the meal.
+  const today = nutrition[activeDate];
+  const have = new Set(
+    [...(today?.items ?? []), ...(today?.planned ?? [])]
+      .filter((i) => (i.meal || "Snacks") === meal)
+      .map((i) => i.name),
+  );
+  if (items.every((i) => have.has(i.name))) return null;
+
+  const kcal = Math.round(items.reduce((a, i) => a + i.cals, 0));
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        for (const item of items) addFood(copyForToday(item, meal));
+        tapLight();
+        toast.success(`Copied yesterday's ${meal.toLowerCase()}`);
+      }}
+      className="mt-2 flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1.5 text-xs font-bold text-accent-text"
+    >
+      <History className="size-3.5" />
+      Copy yesterday · {items.length} item{items.length === 1 ? "" : "s"} · {kcal} kcal
+    </button>
   );
 }
 

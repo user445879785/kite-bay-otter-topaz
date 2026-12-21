@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lastMealDate, mealItems, recentFoods } from "./food-recents.ts";
+import { copyForToday, lastMealDate, mealItems, recentFoods } from "./food-recents.ts";
 import type { FoodItem, NutritionDay } from "./types.ts";
 
 const food = (name: string, meal = "Breakfast"): FoodItem =>
@@ -77,4 +77,14 @@ test("only that meal's items come back", () => {
   const n = { "2026-09-07": day(food("Oats", "Breakfast"), food("Rice", "Dinner")) };
   assert.deepEqual(mealItems(n, "2026-09-07", "Dinner").map((i) => i.name), ["Rice"]);
   assert.deepEqual(mealItems(n, "2026-09-06", "Dinner"), []);
+});
+
+test("a copied food keeps its numbers but not yesterday's eaten lock", () => {
+  const src = { ...food("Oats", "Breakfast"), loggedAt: 1, eatenAt: 2 };
+  const copy = copyForToday(src, "Breakfast");
+  assert.equal(copy.name, "Oats");
+  assert.equal(copy.meal, "Breakfast");
+  assert.equal(copy.cals, src.cals);
+  assert.equal("eatenAt" in copy, false);
+  assert.equal("loggedAt" in copy, false);
 });
