@@ -7,7 +7,7 @@
  */
 
 import type { ScanRecord } from "./scan-store.ts";
-import type { SweepSummary } from "./cylmap.ts";
+import { currentSweep, type SweepSummary } from "./cylmap.ts";
 
 export type Tag = "Measured" | "Estimated" | "Calculated";
 export type Group = "Face" | "Side profile" | "Neck" | "Posture";
@@ -163,7 +163,7 @@ interface SessionReading extends Reading {
 }
 
 function readSession(session: ScanRecord[], def: MetricDef): SessionReading | null {
-  const rs = session.map((x) => def.read(x.depth!.sweep!)).filter((r): r is Reading => r !== null);
+  const rs = session.map((x) => def.read(currentSweep(x.depth!.sweep!))).filter((r): r is Reading => r !== null);
   if (!rs.length) return null;
   const n = rs.length;
   const v = rs.reduce((a, r) => a + r.v, 0) / n;
@@ -179,7 +179,7 @@ export function rows(sweeps: ScanRecord[]): Row[] {
   if (!sweeps.length) return [];
   const groups = sessions(sweeps);
   const latestSession = groups[groups.length - 1]!;
-  const latest = latestSession[latestSession.length - 1]!.depth!.sweep!;
+  const latest = currentSweep(latestSession[latestSession.length - 1]!.depth!.sweep!);
   const out: Row[] = [];
   for (const def of METRICS) {
     const now = readSession(latestSession, def);

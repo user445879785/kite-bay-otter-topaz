@@ -350,6 +350,8 @@ export function compareCyl(prev: Float32Array, cur: Float32Array, c: Cylinder, w
 }
 
 export interface SweepSummary {
+  /** Which version of these rules made the numbers; missing on scans from before it was kept. */
+  v?: number;
   /** Full scan only: jaw, neck, profile and posture from the side-on holds. */
   full?: FullSummary;
   frames: number;
@@ -403,6 +405,43 @@ function fullFrom(
   return { cn, neck: cn ? neckSize(map, c, cn.cornerY, axisZ) : null, profile };
 }
 
+/**
+ * Bumped whenever a stored figure would come out differently: a sweep with
+ * an older (or no) number is measured again from its saved surface.
+ */
+export const SWEEP_RULES = 2;
+
+/** No adult cheekbone span gets near this; a wider "cheek width" ran into the ears. */
+const MAX_CHEEK_MM = 165;
+/** No standing neck leans further than this; a bigger figure was fitted to the chest or jaw. */
+const MAX_NECK_LEAN_DEG = 35;
+
+/**
+ * A stored sweep with today's limits applied. Numbers are saved at scan time,
+ * so a scan from before a fix keeps its old reading (an ear-to-ear cheek
+ * width, a 60° neck lean) until it is measured again. Everything that shows
+ * a sweep reads it through this, so a figure the current analyser would
+ * refuse is never shown, whatever version saved it.
+ */
+export function currentSweep(s: SweepSummary): SweepSummary {
+  const cheekOk = s.cheekWidthMm == null || s.cheekWidthMm <= MAX_CHEEK_MM;
+  const leanOk = s.full?.neckLeanDeg == null || Math.abs(s.full.neckLeanDeg) <= MAX_NECK_LEAN_DEG;
+  if (cheekOk && leanOk) return s;
+  return {
+    ...s,
+    cheekWidthMm: cheekOk ? s.cheekWidthMm : null,
+    ...(s.full
+      ? {
+          full: {
+            ...s.full,
+            neckToCheek: cheekOk ? s.full.neckToCheek : null,
+            neckLeanDeg: leanOk ? s.full.neckLeanDeg : null,
+          },
+        }
+      : {}),
+  };
+}
+
 /** Everything the app stores about a sweep. */
 export function summariseCylinder(
   c: Cylinder,
@@ -423,7 +462,8 @@ export function summariseCylinder(
   // Cheekbones sit within ±75° round the head; beyond is the ear, which
   // made the first real "cheek width" read ear to ear (200 mm). The jaw band
   // is below the ears, so it may go further round.
-  const cheekWidthMm = bandWidthMm(merged, c, eye - 40, eye - 10, 75, 70);
+  const cheekRaw = bandWidthMm(merged, c, eye - 40, eye - 10, 75, 70);
+  const cheekWidthMm = cheekRaw != null && cheekRaw <= MAX_CHEEK_MM ? cheekRaw : null;
   const jawWidthMm = bandWidthMm(merged, c, eye - 90, eye - 65, 95, 75);
   let fullSummary: FullSummary | undefined;
   if (full && sym) {
@@ -445,13 +485,14 @@ export function summariseCylinder(
       neckToJaw: m.neck && jawWidthMm ? m.neck.widthMm / jawWidthMm : null,
       // Beyond ±35° the neck line was fitted to something else (chest, jaw):
       // no standing neck leans that far, so say nothing rather than that.
-      neckLeanDeg: p?.neckLeanDeg != null && Math.abs(p.neckLeanDeg) <= 35 ? p.neckLeanDeg : null,
+      neckLeanDeg: p?.neckLeanDeg != null && Math.abs(p.neckLeanDeg) <= MAX_NECK_LEAN_DEG ? p.neckLeanDeg : null,
       headPitchDeg: p?.headPitchDeg ?? null,
       reachBelowChinMm: m.cn ? reachBelowChinMm(m.profile, m.cn.chinY) : null,
       sides: full.sides,
     };
   }
   return {
+    v: SWEEP_RULES,
     ...(fullSummary ? { full: fullSummary } : {}),
     frames,
     sweepCoverage,

@@ -11,6 +11,7 @@ import { decodeFloat32 } from "@/lib/aether/mesh3d";
 import { METRICS, baselinePair, format, rows, series, sweepScans, type Group, type MetricDef, type Row } from "@/lib/aether/results";
 import { cloudKey, cylKey, rawKey, type ScanRecord } from "@/lib/aether/scan-store";
 import { saveBackupFile } from "@/lib/backup";
+import { remeasureSweep, sweepIsStale } from "@/lib/aether/remeasure-sweep";
 import { loadScanImage } from "@/lib/habit-photos";
 import { cn } from "@/lib/utils";
 import { useSoma } from "@/lib/store";
@@ -81,6 +82,30 @@ export function LooksResults({
   const [metric, setMetric] = useState<string>("lean");
   const [range, setRange] = useState<(typeof RANGES)[number]["label"]>("ALL");
   const viewer = useRef<Face3DHandle>(null);
+
+  // Scans saved by older rules are measured again from their saved surface,
+  // once, so every figure here comes from the same analyser. One at a time:
+  // each is a few hundred thousand cells of maths. A scan whose surface is
+  // not on this device keeps its stored figures (read through today's limits).
+  const updateScan = useSoma((s) => s.updateScan);
+  const tried = useRef(new Set<string>());
+  useEffect(() => {
+    const todo = sweeps.filter((x) => sweepIsStale(x) && !tried.current.has(x.id));
+    if (!todo.length) return;
+    let cancelled = false;
+    void (async () => {
+      for (const x of todo) {
+        if (cancelled) return;
+        tried.current.add(x.id);
+        const next = await remeasureSweep(x).catch(() => null);
+        if (next) updateScan(x.id, { depth: { ...x.depth!, sweep: next } });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sweeps, updateScan]);
 
   // The model: the latest scan's surface, coloured by change since the first.
   useEffect(() => {

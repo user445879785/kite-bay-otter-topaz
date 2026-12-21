@@ -10,6 +10,7 @@ import { trueDepthAvailable } from "@/lib/native/face-depth";
 import { bodyScanAvailable, type BodyScanMode } from "@/lib/native/body-depth";
 import { leftRightDiffPct, type Segment } from "@/lib/aether/body3d";
 import { LooksResults } from "@/components/aether/LooksResults";
+import { currentSweep } from "@/lib/aether/cylmap";
 import type { AssistAudio } from "@/lib/aether/assist-audio";
 import { symmetryPercent } from "@/lib/aether/harmony";
 import { deleteScanImage } from "@/lib/habit-photos";
@@ -167,7 +168,14 @@ export function LooksView() {
   const shown = useMemo(() => rows.filter((x) => matchesFilter(x, filter)), [rows, filter]);
   const latest = useMemo(() => latestByKind(scans), [scans]);
   const trend = useMemo(() => evennessTrend(scans), [scans]);
-  const front = latest.get("face_front_true");
+  // The headline is the newest front capture that passed its gates, the same
+  // set the trend line and "since first" use. The newest of any kind could be
+  // a turned or smiling shot, and the figure would then disagree with its own
+  // chart. A failed one is shown only when there is no clean one at all.
+  const front = useMemo(
+    () => rows.find((x) => x.kind === "face_front_true" && x.face?.gates.ok) ?? latest.get("face_front_true"),
+    [rows, latest],
+  );
   const stale = useMemo(() => scans.filter(needsReanalysis), [scans]);
   const refiled = stale.some((x) => x.analyzer === "refiled");
 
@@ -712,8 +720,10 @@ function mm(v: number | null | undefined, digits: number): string {
  * than the ± is noise, and saying so is the point.
  */
 function SweepMetrics({ d, prev }: { d: NonNullable<ScanRecord["depth"]>; prev: ScanRecord["depth"] | null }) {
-  const s = d.sweep!;
-  const p = prev?.sweep;
+  // Read through today's limits: a scan saved before a fix keeps its old
+  // figures, and an ear-to-ear cheek or a 60° neck lean is not a reading.
+  const s = currentSweep(d.sweep!);
+  const p = prev?.sweep ? currentSweep(prev.sweep) : undefined;
   /** The change against the previous sweep — the real test of repeatability. */
   const vs = (now: number | null | undefined, before: number | null | undefined, digits = 1) =>
     now != null && before != null ? ` (${now - before >= 0 ? "+" : ""}${(now - before).toFixed(digits)} vs last)` : "";

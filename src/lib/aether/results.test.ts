@@ -78,3 +78,15 @@ test("back-to-back scans are one session: averaged, with the spread as the ±", 
   assert.ok(Math.abs(asym.now.e! - 0.1 / Math.sqrt(3)) < 1e-9, `${asym.now.e}`);
   assert.equal(series(sweeps, METRICS.find((m) => m.key === "asym")!).length, 2, "one chart point per session");
 });
+
+test("a scan saved before the cheek and neck-lean fixes does not show its impossible figures", () => {
+  const old = scan("2026-09-25T21:51:47Z", 1.26, 0.03, null);
+  const sw = old.depth!.sweep! as unknown as Record<string, unknown>;
+  sw.cheekWidthMm = 184.7; // ear to ear, as the old analyser read it
+  sw.full = { neckLeanDeg: 54.4, headPitchDeg: 2.7, neckToCheek: 0.6, sides: null };
+  const table = rows(sweepScans([old]));
+  assert.equal(table.find((r) => r.def.key === "cheek"), undefined);
+  assert.equal(table.find((r) => r.def.key === "lean"), undefined);
+  assert.equal(table.find((r) => r.def.key === "pitch")?.now.v, 2.7);
+  assert.equal(table.find((r) => r.def.key === "asym")?.now.v, 1.26);
+});
