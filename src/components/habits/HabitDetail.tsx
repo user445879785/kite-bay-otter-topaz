@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BarChart3, CalendarCheck, CalendarDays, Camera, ChevronLeft, ChevronRight, Flame, MoreHorizontal, Palette, Plus, SlidersHorizontal,
+  BarChart3, CalendarCheck, CalendarDays, Camera, ChevronLeft, ChevronRight, Flame, Maximize2, MoreHorizontal, Palette, Pause, Play, Plus, SlidersHorizontal,
   Trash2, Trophy, X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -14,7 +14,7 @@ import { HabitSetupSheet } from "@/components/HabitSetupSheet";
 import { DotGrid, HabitCheck, HabitIcon, HabitWork } from "@/components/habits/HabitBits";
 import { describeAuto } from "@/lib/habit-auto";
 import { captureImage, savePhoto, thumbsFor } from "@/lib/habit-photos";
-import { COEF_LABELS, coefOf, habitStart } from "@/lib/habit-score";
+import { COEF_LABELS, coefOf, habitStart, restedOn } from "@/lib/habit-score";
 import {
   completionRate, currentStreak, frequency, longestStreak, totalDays, yearWeeks, type FrequencyMode,
 } from "@/lib/habit-stats";
@@ -47,6 +47,7 @@ export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) 
   const setHabitSeconds = useSoma((s) => s.setHabitSeconds);
   const setHabitCoef = useSoma((s) => s.setHabitCoef);
   const setHabitAuto = useSoma((s) => s.setHabitAuto);
+  const resizeHabit = useSoma((s) => s.resizeHabit);
   const activeDate = useSoma((s) => s.activeDate);
   const today = getLocalDateKey(new Date());
 
@@ -108,6 +109,15 @@ export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) 
     }
   };
 
+  const resting = restedOn(h, today);
+  const rest = () => {
+    resizeHabit(h.id, { kind: "rest" });
+    toast.success(`${h.name} is resting`, {
+      description: "It stops counting and keeps its history.",
+      action: { label: "Undo", onClick: () => resizeHabit(h.id, { kind: "resume" }) },
+    });
+  };
+
   const remove = () => {
     const idx = habits.findIndex((x) => x.id === h.id);
     onBack();
@@ -144,6 +154,10 @@ export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) 
                   { icon: CalendarDays, label: "Photo calendar", run: () => setPhotos(true) },
                   { icon: SlidersHorizontal, label: "Set up", run: () => setSetup(true) },
                   { icon: Palette, label: "Colour", run: () => setColoring(true) },
+                  resting
+                    ? { icon: Play, label: "Bring it back", run: () => resizeHabit(h.id, { kind: "resume" }) }
+                    : { icon: Pause, label: "Rest it", run: () => rest() },
+                  ...(h.mini ? [{ icon: Maximize2, label: "Full version only", run: () => resizeHabit(h.id, { kind: "full" }) }] : []),
                   { icon: Trash2, label: "Delete habit", run: remove, danger: true },
                 ].map((it) => (
                   <button
@@ -178,6 +192,7 @@ export function HabitDetail({ id, onBack }: { id: string; onBack: () => void }) 
             <p className="mt-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-faint">
               ×{coefOf(h)} importance · {h.goalDaysPerWeek}/week goal
             </p>
+            {h.mini && <p className="mt-0.5 text-xs font-semibold text-accent-text">{h.mini}</p>}
           </div>
           <HabitCheck habit={h} size="lg" />
         </div>

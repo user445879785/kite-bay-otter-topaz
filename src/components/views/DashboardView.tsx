@@ -7,6 +7,7 @@ import { MACRO_COLOR, type MacroKey } from "@/components/MacroStrip";
 import { ProjectsCard } from "@/components/ProjectsCard";
 import { TodoCard } from "@/components/TodoCard";
 import { LogTheGap } from "@/components/LogTheGap";
+import { ReturnGate } from "@/components/ReturnCards";
 import { CheckInButton } from "@/components/EveningCheckIn";
 import { HealthCard } from "@/components/HealthCard";
 import { WeekReviewCard } from "@/components/WeekReviewCard";
@@ -247,7 +248,7 @@ export function DashboardView() {
   // Each widget carries the id the layout arranges as its KEY. The page is
   // then just its widgets, in whatever order the user put them.
   return (
-    <>
+    <ReturnGate>
     {/* Above the grid rather than a widget in it: a new widget joins a saved
         layout at the very end, where an evening prompt would never be seen. */}
     <SleepClockButton />
@@ -318,7 +319,7 @@ export function DashboardView() {
       </Card>
       </Correlate>
     </WidgetGrid>
-    </>
+    </ReturnGate>
   );
 }
 

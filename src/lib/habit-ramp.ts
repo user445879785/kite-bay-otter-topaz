@@ -256,6 +256,9 @@ export function syncRampHistory(habit: Habit): Habit {
   const history = { ...habit.history };
   let changed = false;
   for (const date of Object.keys(log)) {
+    // Days before this ramp began belong to an earlier one: judging them by
+    // the new, lower start would turn old misses into ticks.
+    if (date < ramp.from) continue;
     const done = status(ramp, date, log).done;
     if (!!history[date] === done) continue;
     history[date] = done;

@@ -23,6 +23,7 @@
  * the ring is drawn on the way there.
  */
 
+import { activeHabits } from "./habit-score.ts";
 import { progress as stepProgress, hasSteps } from "./habit-steps.ts";
 import { status as rampStatus } from "./habit-ramp.ts";
 import type { Habit } from "./types.ts";
@@ -76,7 +77,7 @@ export function ringFor(habit: Habit, date: string): HabitRing {
 }
 
 export function ringsFor(habits: Habit[], date: string): HabitRing[] {
-  return (habits ?? []).filter((h) => h && h.id).map((h) => ringFor(h, date));
+  return activeHabits((habits ?? []).filter((h) => h && h.id), date).map((h) => ringFor(h, date));
 }
 
 /** How many are closed, out of how many there are. */

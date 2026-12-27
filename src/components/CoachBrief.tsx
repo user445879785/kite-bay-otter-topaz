@@ -1,3 +1,4 @@
+import { activeHabits } from "@/lib/habit-score";
 import { useMemo } from "react";
 import { ArrowRight, Target } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -69,7 +70,7 @@ export function CoachBrief({ horizon }: { horizon: BriefHorizon }) {
       horizon,
       history,
       nutrition,
-      habits,
+      habits: activeHabits(habits, getLocalDateKey()),
       hunger,
       phase: settings.phase ?? "maintain",
       volume: volume as never,

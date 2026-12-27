@@ -23,7 +23,8 @@ import { TopTabs } from "@/components/TopTabs";
 import { useSoma } from "@/lib/store";
 import { tapLight, tapMedium } from "@/lib/haptics";
 import { describeAuto, suggestAuto } from "@/lib/habit-auto";
-import { COEF_LABELS, KEEP_AT, coefOf, habitConsistency, habitDayScore, habitStreak, type HabitDayScore } from "@/lib/habit-score";
+import { COEF_LABELS, KEEP_AT, activeHabits, coefOf, habitConsistency, habitDayScore, habitStreak, type HabitDayScore } from "@/lib/habit-score";
+import { struggling } from "@/lib/habit-resize";
 import { cn } from "@/lib/utils";
 import { nextHabitColor } from "@/lib/habit-colors";
 import type { Habit, HabitRamp, HabitStep } from "@/lib/types";
@@ -43,8 +44,9 @@ export function HabitsView() {
   const activeDate = useSoma((s) => s.activeDate);
 
   const [tab, setTab] = useState<HabitTab>("today");
-  const doneToday = habits.filter((h) => h.history[activeDate]).length;
-  const habitLines = habits.map((h) => ({ text: h.name, done: !!h.history[activeDate], color: h.color }));
+  const asked = activeHabits(habits, activeDate);
+  const doneToday = asked.filter((h) => h.history[activeDate]).length;
+  const habitLines = asked.map((h) => ({ text: h.name, done: !!h.history[activeDate], color: h.color }));
   const today = getLocalDateKey(new Date());
   const day = useMemo(() => habitDayScore(habits, activeDate), [habits, activeDate]);
   const streak = useMemo(() => habitStreak(habits, today), [habits, today]);
@@ -56,7 +58,7 @@ export function HabitsView() {
       <Sized key="header" glance={{
           label: "Consistency",
           short: "Habits",
-          value: day.score != null ? `${day.score}%` : `${doneToday}/${habits.length}`,
+          value: day.score != null ? `${day.score}%` : `${doneToday}/${asked.length}`,
           sub: `${streak} day streak · ${consistency ?? "–"}% over 30 days`,
           progress: day.score != null ? day.score / 100 : null,
           done: kept,
@@ -76,7 +78,7 @@ export function HabitsView() {
           <Stat label="30 days" value={consistency != null ? `${consistency}%` : "–"} sub="average" />
         </div>
         <p className="mt-2 text-xs text-muted">
-          {doneToday}/{habits.length} done · weighted by importance
+          {doneToday}/{asked.length} done · weighted by importance
           {day.score != null && !kept && activeDate === today
             ? ` · ${needFor(day)} more to keep the streak`
             : ""}
@@ -157,7 +159,7 @@ export function HabitsView() {
 }
 
 function TodayPanel() {
-  const habits = useSoma((s) => s.habits);
+  const everyHabit = useSoma((s) => s.habits);
   const toggleHabit = useSoma((s) => s.toggleHabit);
   const bumpHabitStep = useSoma((s) => s.bumpHabitStep);
   const setHabitSteps = useSoma((s) => s.setHabitSteps);
@@ -170,6 +172,7 @@ function TodayPanel() {
   const restoreHabit = useSoma((s) => s.restoreHabit);
   const activeDate = useSoma((s) => s.activeDate);
   const today = parseLocalDateKey(activeDate);
+  const habits = useMemo(() => activeHabits(everyHabit, activeDate), [everyHabit, activeDate]);
 
   // Which habit's photo calendar is open, and today's thumbnails.
   const [calendarFor, setCalendarFor] = useState<Habit | null>(null);
@@ -275,7 +278,7 @@ function TodayPanel() {
             editLabel="Set up"
             onEdit={() => setSetupFor(h)}
             onDelete={() => {
-              const idx = habits.findIndex((x) => x.id === h.id);
+              const idx = everyHabit.findIndex((x) => x.id === h.id);
               removeHabit(h.id);
               toast.success(`${h.name} removed`, {
                 // The whole habit goes back, history and all: a mis-swipe must
@@ -684,8 +687,17 @@ export function NewHabitBody({ onAdded }: { onAdded?: () => void }) {
   const habits = useSoma((s) => s.habits);
   const addHabit = useSoma((s) => s.addHabit);
   const activeDate = useSoma((s) => s.activeDate);
+  const shaky = useMemo(() => struggling(habits, getLocalDateKey(new Date())), [habits]);
   return (
     <>
+        {shaky.length > 0 && (
+          <p className="mb-3 rounded-2xl bg-surface-2 px-3.5 py-3 text-xs leading-relaxed text-muted">
+            <b className="text-fg">{shaky[0]!.habit.name}</b> got done {shaky[0]!.form.done} of the last{" "}
+            {shaky[0]!.form.known} days
+            {shaky.length > 1 ? `, and ${shaky.length - 1} more ${shaky.length === 2 ? "is" : "are"} shaky too` : ""}.
+            Steadying what you have usually beats adding another.
+          </p>
+        )}
         <NewHabitField
           onAdd={(n) => {
             addHabit({ name: n, desc: "", color: nextHabitColor(habits), goalDaysPerWeek: 7 });

@@ -4,35 +4,39 @@
  */
 
 import { addDays, getLocalDateKey, parseLocalDateKey } from "./soma/dates.ts";
-import { habitStart } from "./habit-score.ts";
+import { habitStart, restedOn, runEnding } from "./habit-score.ts";
 import type { Habit } from "./types.ts";
 
 const done = (h: Habit, d: string) => h.history?.[d] === true;
 
+const stateOf = (h: Habit) => (d: string) =>
+  done(h, d) ? (h.recalled?.[d] ? "held" : "kept") : restedOn(h, d) ? "held" : "miss";
+
 /**
  * The run of done days ending today, or yesterday while today is still open:
- * an unticked morning is not a broken streak.
+ * an unticked morning is not a broken streak, and neither is one missed day.
  */
 export function currentStreak(h: Habit, today: string): number {
-  let cursor = parseLocalDateKey(today);
-  if (!done(h, today)) cursor = addDays(cursor, -1);
-  let n = 0;
-  while (done(h, getLocalDateKey(cursor))) {
-    n++;
-    cursor = addDays(cursor, -1);
-  }
-  return n;
+  return runEnding(today, habitStart(h), stateOf(h)).n;
 }
 
+/** The longest such run there has been, by the same rules. */
 export function longestStreak(h: Habit): number {
   const days = Object.keys(h.history ?? {}).filter((d) => done(h, d)).sort();
+  if (!days.length) return 0;
+  const state = stateOf(h);
+  const last = days.at(-1)!;
   let best = 0;
   let run = 0;
-  let prev: string | null = null;
-  for (const d of days) {
-    run = prev && getLocalDateKey(addDays(parseLocalDateKey(prev), 1)) === d ? run + 1 : 1;
-    best = Math.max(best, run);
-    prev = d;
+  let missed = 0;
+  for (let d = days[0]!; d <= last; d = getLocalDateKey(addDays(parseLocalDateKey(d), 1))) {
+    const s = state(d);
+    if (s === "miss") {
+      if (++missed >= 2) run = 0;
+      continue;
+    }
+    missed = 0;
+    if (s === "kept") best = Math.max(best, ++run);
   }
   return best;
 }
@@ -47,8 +51,12 @@ export function completionRate(h: Habit, today: string): number | null {
   if (!start || start > today) return null;
   const span =
     Math.round((parseLocalDateKey(today).getTime() - parseLocalDateKey(start).getTime()) / 86_400_000) + 1;
+  let off = 0;
+  for (let d = start; d <= today; d = getLocalDateKey(addDays(parseLocalDateKey(d), 1))) {
+    if (restedOn(h, d) && !done(h, d)) off++;
+  }
   const n = Object.keys(h.history ?? {}).filter((d) => done(h, d) && d >= start && d <= today).length;
-  return Math.round((n / Math.max(1, span)) * 100);
+  return Math.round((n / Math.max(1, span - off)) * 100);
 }
 
 /** Monday on or before the date. */

@@ -2,7 +2,9 @@ import { checkPreWorkout, preTargets, PRE_WINDOWS } from "./preworkout.ts";
 import { totalWaterMl } from "./hydration.ts";
 import type { DayInputs } from "./day-score.ts";
 import type { Habit, HistorySession, NutritionDay } from "./types.ts";
-import { habitDayScore } from "./habit-score.ts";
+import { dayLogged } from "./comeback.ts";
+import { habitDayScore, touchedOn } from "./habit-score.ts";
+import { getLocalDateKey } from "./soma/dates.ts";
 import { hungerOn, hungerPenalty, type HungerEntry, type Phase } from "./hunger.ts";
 import { totalSleepHours } from "./naps.ts";
 
@@ -79,17 +81,23 @@ export function buildDayInputs({
   const day = nutrition[date];
   const logged = (day?.items?.length ?? 0) > 0;
   const totals = foodTotals(day);
+  // A past day with nothing in it anywhere is one the app never heard about.
+  // It is blank, not a skipped workout.
+  const silent =
+    !session && date < getLocalDateKey(new Date()) && !dayLogged(day) && !(habits ?? []).some((h) => touchedOn(h, date));
 
   return {
     session,
     previous,
     isRestDay,
-    missedWorkout: !session && !isRestDay && !!isTrainingDay && !!firstSession && date >= firstSession,
+    missedWorkout: !silent && day?.closed?.training !== "did" && !session && !isRestDay && !!isTrainingDay && !!firstSession && date >= firstSession,
     protein:
       logged && day?.goals?.protein ? { grams: totals.p, target: day.goals.protein } : null,
     calories: logged && day?.goals?.cals ? { kcal: totals.cals, target: day.goals.cals } : null,
     sleepHours: totalSleepHours(day),
-    creatineG: day?.creatine ?? null,
+    // A new day starts at 0 g. On one nobody logged, or one answered for from
+    // memory, that is "never asked" rather than "missed".
+    creatineG: silent || day?.closed ? day?.creatine || null : day?.creatine ?? null,
     preworkout: isRestDay ? null : preworkoutShare(day, bodyweightKg),
     habits: hs && hs.score != null
       ? { score: hs.score, done: hs.rows.filter((r) => r.done).length, due: hs.rows.length }

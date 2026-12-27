@@ -280,6 +280,7 @@ export function NutritionView({ initialSub = "dash" }: { initialSub?: "dash" | "
   const water = totalWaterMl(day);
   const waterPct = Math.min(100, Math.round((water / (goals.water || 3500)) * 100));
 
+  const closedFood = day?.items?.length ? undefined : day?.closed?.food;
   return (
     <>
       {/* Four jobs, four pages. Logging a meal, checking the week, reading the
@@ -289,6 +290,12 @@ export function NutritionView({ initialSub = "dash" }: { initialSub?: "dash" | "
           exactly one page and cannot quietly appear on two. */}
       <TopTabs tabs={FUEL_TABS} value={sub} onChange={setSub} className="mb-3" />
 
+    <>
+    {closedFood && (
+      <p className="mb-3 text-center text-sm text-muted">
+        From memory: you ate {closedFood === "normal" ? "about the same as usual" : `${closedFood} than usual`}. Not counted in any average.
+      </p>
+    )}
     <WidgetGrid tab={`nutrition-${sub}`}>
       <Sized key="target" glance={{
           label: "Calories",
@@ -1097,6 +1104,7 @@ export function NutritionView({ initialSub = "dash" }: { initialSub?: "dash" | "
         <FoodEditorSheet food={editingFood} onClose={() => setEditingFood(null)} />
       )}
     </WidgetGrid>
+    </>
     </>
   );
 }

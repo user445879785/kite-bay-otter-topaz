@@ -4,6 +4,7 @@
  * One list, so the button on Home and the sheet itself can never disagree
  * about how many things are left.
  */
+import { activeHabits } from "./habit-score.ts";
 import type { Habit, HistorySession, NutritionDay } from "./types.ts";
 
 export interface CheckinState {
@@ -31,7 +32,7 @@ export function checkinFor(input: {
     sleep: day?.sleep?.hours == null,
     weight: !day?.bodyWeight,
     creatine: !(day?.creatine ?? 0),
-    habits: (input.habits ?? []).filter((h) => h.history?.[input.date] !== true),
+    habits: activeHabits(input.habits, input.date).filter((h) => h.history?.[input.date] !== true),
     planned: day?.planned?.length ?? 0,
     workout: input.isTrainingDay && !input.session && !input.restSaved,
   };

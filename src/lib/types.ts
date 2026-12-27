@@ -251,6 +251,8 @@ export interface WaterEntry {
 
 export interface SleepLog {
   hours: number;
+  /** Filled in afterwards from the usual figure, so never evidence of anything. */
+  recalled?: boolean;
   /** When the night started and ended (ms), if it was clocked rather than typed. */
   start?: number;
   end?: number;
@@ -309,6 +311,11 @@ export interface NutritionDay {
   activities?: import("./training-feedback.ts").OutsideActivity[];
   /** Joint aches logged on the day, read by the smart-training warnings. */
   aches?: import("./training-feedback.ts").Ache[];
+  /**
+   * The day as answered afterwards, from memory. `blank` means it was asked
+   * and left alone. Food is a word, never calories: no average may read it.
+   */
+  closed?: { blank?: boolean; food?: "less" | "normal" | "more"; training?: "did" | "skipped" };
 }
 
 /** One action inside a habit that is really a checklist. See lib/habit-steps.ts. */
@@ -373,6 +380,19 @@ export interface Habit {
   auto?: HabitAuto;
   /** Free-text notes on the habit, newest first. */
   notes?: HabitNote[];
+  /**
+   * Days answered from memory by "close yesterday", done or not. A day in here
+   * without a tick was missed; a day in neither is one nobody answered for.
+   */
+  recalled?: Record<string, true>;
+  /** The small version that still counts: "Just 5 minutes". */
+  mini?: string;
+  /** Stretches it was put down for: `from` is the first day off, `to` the day it came back. */
+  rests?: { from: string; to?: string }[];
+  /** Earlier weekly goals, each in force on the days before `until`. See goalOn(). */
+  goalLog?: { until: string; goal: number }[];
+  /** When its size last changed, so the new size gets a fair two weeks. */
+  resizedAt?: string;
 }
 
 export interface HabitNote {
@@ -551,6 +571,10 @@ export interface Settings {
    * the exercise card's "How was it?" row whenever you want it.
    */
   askWrap?: boolean;
+  /** The day a habit resize was last answered; one offer a week at most. */
+  habitOfferAt?: string;
+  /** The Sunday whose proof card was put away. */
+  proofSeen?: string;
   sound: boolean;
   confetti: boolean;
   theme: ThemePref;

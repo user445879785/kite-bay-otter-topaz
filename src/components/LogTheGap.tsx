@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { canTickOn } from "@/lib/habit-lock";
+import { activeHabits } from "@/lib/habit-score";
 import { Check, Moon, Pill, Repeat, Utensils } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -60,7 +61,7 @@ export function LogTheGap() {
   const needFood = !day?.items?.length;
   const needCreatine = !(day?.creatine ?? 0);
   // Habits are ticked on the day only, so a past day offers none.
-  const openHabits = canTickOn(date) ? habits.filter((h) => h.history?.[date] !== true) : [];
+  const openHabits = canTickOn(date) ? activeHabits(habits, date).filter((h) => h.history?.[date] !== true) : [];
   const needSession = !history[date] && live.exercises.length === 0;
 
   const anything =

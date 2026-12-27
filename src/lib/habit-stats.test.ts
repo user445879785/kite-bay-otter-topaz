@@ -17,7 +17,9 @@ test("current streak survives an unticked today", () => {
 
 test("longest streak crosses month ends and ignores false", () => {
   const x = h({ "2026-08-30": true, "2026-08-31": true, "2026-09-01": true, "2026-09-03": true, "2026-09-02": false });
-  assert.equal(longestStreak(x), 3);
+  // One miss is forgiven, so the 3rd carries on.
+  assert.equal(longestStreak(x), 4);
+  assert.equal(longestStreak(h({ "2026-08-30": true, "2026-08-31": true, "2026-09-03": true })), 2);
   assert.equal(totalDays(x), 4);
 });
 

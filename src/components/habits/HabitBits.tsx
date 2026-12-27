@@ -296,6 +296,8 @@ export function DotGrid({
                 background: on
                   ? `color-mix(in srgb, ${habit.color} ${Math.round(Math.min(100, 55 + n * 7))}%, #0b0c10)`
                   : "color-mix(in srgb, var(--color-fg) 9%, transparent)",
+                // Answered from memory: there, but fainter than one ticked on the day.
+                opacity: on && d && habit.recalled?.[d] ? 0.5 : undefined,
                 boxShadow: d === today ? `0 0 0 1.5px ${habit.color}` : undefined,
               }}
             />

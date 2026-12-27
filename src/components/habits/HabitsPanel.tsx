@@ -9,7 +9,7 @@ import { captureImage, savePhoto } from "@/lib/habit-photos";
 import { hasSteps } from "@/lib/habit-steps";
 import { toast } from "sonner";
 import { HabitDetail } from "@/components/habits/HabitDetail";
-import { KEEP_AT, habitConsistency, habitDayScore, habitStreak } from "@/lib/habit-score";
+import { KEEP_AT, activeHabits, habitConsistency, habitDayScore, habitRun, restedOn } from "@/lib/habit-score";
 import { habitCategory, type HabitCategory } from "@/lib/habit-colors";
 import { currentStreak, recentWeeks } from "@/lib/habit-stats";
 import { tapLight } from "@/lib/haptics";
@@ -125,7 +125,9 @@ function PanelBody({ onClose, onOpen }: { onClose: () => void; onOpen: (id: stri
   };
 
   const day = useMemo(() => habitDayScore(habits, activeDate), [habits, activeDate]);
-  const streak = useMemo(() => habitStreak(habits, today), [habits, today]);
+  const { n: streak, bent } = useMemo(() => habitRun(habits, today), [habits, today]);
+  const resizeHabit = useSoma((s) => s.resizeHabit);
+  const resting = habits.filter((h) => restedOn(h, today));
   const consistency = useMemo(() => habitConsistency(habits, today), [habits, today]);
   const kept = day.score != null && day.score >= KEEP_AT;
   const cols = useMemo(() => recentWeeks(today, 26), [today]);
@@ -135,7 +137,8 @@ function PanelBody({ onClose, onOpen }: { onClose: () => void; onOpen: (id: stri
     const present = new Set(habits.map((h) => habitCategory(h.name)));
     return (["Health", "Mind", "Productivity", "Other"] as HabitCategory[]).filter((c) => present.has(c));
   }, [habits]);
-  const shown = filter === "All" ? habits : habits.filter((h) => habitCategory(h.name) === filter);
+  const asked = activeHabits(habits, today);
+  const shown = filter === "All" ? asked : asked.filter((h) => habitCategory(h.name) === filter);
 
   return (
     <>
@@ -171,7 +174,10 @@ function PanelBody({ onClose, onOpen }: { onClose: () => void; onOpen: (id: stri
           {streak}d streak · 30d {consistency != null ? `${consistency}%` : "–"}
         </p>
         {day.score != null && !kept && activeDate === today && (
-          <p className="mt-0.5 text-[0.7rem] text-faint">To keep the streak: {needFor(day)}</p>
+          <p className="mt-0.5 text-[0.7rem] text-faint">
+            {bent ? `Yesterday slipped. Your ${streak} days still stand if you keep today: ` : "To keep the streak: "}
+            {needFor(day)}
+          </p>
         )}
 
         {cats.length > 1 && (
@@ -210,6 +216,32 @@ function PanelBody({ onClose, onOpen }: { onClose: () => void; onOpen: (id: stri
             onCalendar={() => setCalendarFor(h)}
           />
         ))}
+
+        {filter === "All" && resting.length > 0 && (
+          <div className="rounded-[1.6rem] border border-border p-4">
+            <div className="text-sm font-bold text-muted">Resting</div>
+            <p className="text-xs text-faint">Not counted. Everything they had is kept.</p>
+            <ul className="mt-2 space-y-1.5">
+              {resting.map((h) => (
+                <li key={h.id} className="flex items-center justify-between gap-3">
+                  <button type="button" onClick={() => onOpen(h.id)} className="min-w-0 flex-1 truncate py-2 text-left text-sm font-semibold">
+                    {h.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resizeHabit(h.id, { kind: "resume" });
+                      toast.success(`${h.name} is back`);
+                    }}
+                    className="rounded-full bg-surface-2 px-4 py-2 text-xs font-bold active:scale-95"
+                  >
+                    Bring back
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {habits.length === 0 && (
           <button
@@ -267,7 +299,7 @@ function HabitCard({
           <span className="min-w-0">
             <span className="block truncate font-display text-[1.05rem] font-bold">{h.name}</span>
             <span className="block truncate text-[0.82rem] text-muted">
-              {streak} day streak{h.auto ? " · ⚡ auto" : ""}
+              {h.mini ?? `${streak} day streak${h.auto ? " · ⚡ auto" : ""}`}
             </span>
           </span>
         </button>

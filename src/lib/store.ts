@@ -51,6 +51,8 @@ import { collectSideStores, restoreSideStores, type SideStores } from "./side-st
 import { bumpStep, setAll as setAllSteps, setSteps } from "./habit-steps";
 import { logAmount, rungOn, setRamp } from "./habit-ramp";
 import { canTickOn } from "./habit-lock";
+import { CLOSE_BACK, dayAfter } from "./comeback";
+import { applyResize, type Resize } from "./habit-resize";
 import { followsSettings, resolveGoals, sameGoals } from "./goals";
 import { learn, unlearn, type LangTrack } from "./lang/study";
 import type { LangCode, Level } from "./lang/words";
@@ -454,6 +456,16 @@ export interface SomaStore {
   setHabitSteps: (id: string, steps: HabitStep[]) => void;
   /** Record what was actually done today. Null clears the day back to blank. */
   logHabitAmount: (id: string, value: number | null, date?: string) => void;
+  /**
+   * Answer for a recent day from memory: which of `asked` were done, and
+   * roughly how the rest went. The one way to write to a past day's habits,
+   * and only as far back as CLOSE_BACK. `blank` leaves the day unanswered.
+   */
+  closeDay: (date: string, answer: ClosedDay) => void;
+  /** Make a habit smaller or bigger, put it down, or pick it back up. */
+  resizeHabit: (id: string, change: Resize) => void;
+  /** Undo a resize: the size from `before`, keeping anything logged since. */
+  restoreHabitSize: (before: Habit) => void;
   /** Attach, replace or remove a habit's daily ramp. */
   setHabitRamp: (id: string, ramp: HabitRamp | null) => void;
   addHabit: (h: Omit<Habit, "id" | "history">) => void;
@@ -608,6 +620,17 @@ export interface SomaStore {
 export const BUILT_IN_PROGRAM = defaultProgram(ROTATION_SEQUENCE);
 
 /** A short unique id; crypto.randomUUID is not in every WebView this runs in. */
+/** The answers given when closing a day. See lib/comeback.ts. */
+export interface ClosedDay {
+  blank?: boolean;
+  /** Habit ids that were asked about, and those of them that were done. */
+  asked?: string[];
+  done?: string[];
+  food?: "less" | "normal" | "more";
+  training?: "did" | "skipped";
+  sleep?: number | null;
+}
+
 /**
  * The day a live session was trained on: the day its first set was ticked,
  * else the day its sheet was made. Null when it holds no sign of either.
@@ -2267,6 +2290,44 @@ export const useSoma = create<SomaStore>()(
         if (value !== null && !canTickOn(key)) return;
         set({ habits: get().habits.map((h) => (h.id === id ? logAmount(h, key, value) : h)) });
       },
+      closeDay: (date, a) => {
+        const today = getLocalDateKey(new Date());
+        if (date >= today || date < dayAfter(today, -CLOSE_BACK)) return;
+        get().ensureDay(date);
+        if (a.blank) {
+          get().patchDay(date, { closed: { blank: true } });
+          return;
+        }
+        const asked = new Set(a.asked ?? []);
+        const did = new Set(a.done ?? []);
+        const day = get().nutrition[date]!;
+        get().patchDay(date, {
+          closed: { ...(a.food ? { food: a.food } : {}), ...(a.training ? { training: a.training } : {}) },
+          ...(a.sleep && !day.sleep?.hours ? { sleep: { hours: a.sleep, recalled: true } } : {}),
+        });
+        set({
+          habits: get().habits.map((h) => {
+            if (!asked.has(h.id) || h.history[date]) return h;
+            const marked = { ...h, recalled: { ...(h.recalled ?? {}), [date]: true as const } };
+            if (!did.has(h.id)) return marked;
+            return h.ramp
+              ? logAmount(marked, date, rungOn(h.ramp, date, h.amountLog))
+              : setAllSteps(marked, date, true);
+          }),
+        });
+      },
+      resizeHabit: (id, change) => {
+        const today = getLocalDateKey(new Date());
+        set({ habits: get().habits.map((h) => (h.id === id ? applyResize(h, change, today) : h)) });
+      },
+      restoreHabitSize: (b) =>
+        set({
+          habits: get().habits.map((h) =>
+            h.id === b.id
+              ? { ...h, goalDaysPerWeek: b.goalDaysPerWeek, goalLog: b.goalLog, mini: b.mini, ramp: b.ramp, rests: b.rests, resizedAt: b.resizedAt }
+              : h,
+          ),
+        }),
       setHabitRamp: (id, ramp) => {
         set({ habits: get().habits.map((h) => (h.id === id ? setRamp(h, ramp) : h)) });
       },
