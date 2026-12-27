@@ -3,10 +3,13 @@ import { ChevronRight } from "lucide-react";
 import { rowsFor } from "@/lib/dashboard-layout";
 import { Glance, isGlance } from "@/components/Glance";
 import { RingSet } from "@/components/RingSet";
+import { ScoreBarsFace, ScoreRingsFace } from "@/components/ScoreFaces";
+import { SwipeStack } from "@/components/SwipeStack";
 import { useWidgetSize } from "@/components/WidgetGrid";
 import { RING_DEFS, closed, latestWeight, ringValues, share, targetShare, type RingId, type RingValue } from "@/lib/rings";
 import { addDays, getLocalDateKey, parseLocalDateKey } from "@/lib/soma";
 import { useSoma } from "@/lib/store";
+import { useScoreTrend } from "@/lib/use-day-scorer";
 import { cn } from "@/lib/utils";
 
 /**
@@ -23,7 +26,8 @@ import { cn } from "@/lib/utils";
  * that filled itself from the plan would be a ring that lies.
  *
  * At full width the week sits across the top, a small set of rings per day
- * as the Fitness app shows it; tapping a day opens that day.
+ * as the Fitness app shows it; tapping a day opens that day. And the card is
+ * then a stack: swiping it brings the day, week and month score.
  */
 export function ActivityRings() {
   const nutrition = useSoma((s) => s.nutrition);
@@ -76,9 +80,11 @@ export function ActivityRings() {
     );
   }
 
-  const big = rowsFor(size) >= 3;
-  return (
-    <div className="glass-card flex h-full w-full flex-col rounded-2xl border border-border bg-surface p-4">
+  return <RingsStack date={date}>{fitness(rowsFor(size) >= 3)}</RingsStack>;
+
+  function fitness(big: boolean) {
+    return (
+    <>
       {/* The week, a small set of rings a day. Not inside the button below:
           tapping a day moves the whole app to it, which is a different act
           from opening Fuel. */}
@@ -173,6 +179,25 @@ export function ActivityRings() {
           </div>
         </div>
       </button>
-    </div>
+    </>
+    );
+  }
+}
+
+/**
+ * The rings, with the score behind them. Its own component so that two months
+ * of day scores are worked out only where there is room to show them.
+ */
+function RingsStack({ date, children }: { date: string; children: React.ReactNode }) {
+  const editing = useSoma((s) => s.editingDashboard);
+  const { days, spans } = useScoreTrend(date);
+  return (
+    <SwipeStack id="home-rings" label="Rings and score. Swipe for the next." disabled={editing}>
+      {[
+        children,
+        <ScoreRingsFace key="rings" days={days} spans={spans} date={date} />,
+        <ScoreBarsFace key="bars" spans={spans} date={date} />,
+      ]}
+    </SwipeStack>
   );
 }

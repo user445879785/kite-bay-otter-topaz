@@ -2,11 +2,8 @@ import { useMemo } from "react";
 import { TrendingDown } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Sized } from "@/components/WidgetGrid";
-import { bodyweightOn, buildDayInputs, previousSameSplit } from "@/lib/day-inputs";
-import { scoreDay } from "@/lib/day-score";
-import { isRestSplit } from "@/lib/programs";
-import { SomaIntelligenceEngine, getLocalDateKey } from "@/lib/soma";
-import { useActiveProgram, useSoma } from "@/lib/store";
+import { getLocalDateKey } from "@/lib/soma";
+import { useDayScorer } from "@/lib/use-day-scorer";
 import { reviewWeek } from "@/lib/week-review";
 
 const shortDay = (key: string) =>
@@ -17,45 +14,18 @@ const shortDay = (key: string) =>
  * the rest of the time "The last 7 days", so it is useful mid-week too.
  */
 export function WeekReviewCard() {
-  const history = useSoma((s) => s.history);
-  const nutrition = useSoma((s) => s.nutrition);
-  const habits = useSoma((s) => s.habits);
-  const hunger = useSoma((s) => s.hunger);
-  const restDays = useSoma((s) => s.restDays);
-  const settings = useSoma((s) => s.settings);
-  const program = useActiveProgram();
+  const scoreOf = useDayScorer();
 
   const review = useMemo(() => {
-    const firstSession = Object.keys(history).sort()[0] ?? null;
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const date = getLocalDateKey(d);
-      const p = SomaIntelligenceEngine.getProgramProjectedDay(new Date(`${date}T12:00:00`), settings.scheduleOverrides, program);
-      const trainingDay = !p.isRest && !isRestSplit(p.split);
-      const session = history[date] ?? null;
-      days.push({
-        date,
-        score: scoreDay(
-          buildDayInputs({
-            date,
-            session,
-            previous: previousSameSplit(history, date),
-            nutrition,
-            isRestDay: !session && (!!restDays[date] || !trainingDay),
-            isTrainingDay: trainingDay,
-            firstSession,
-            bodyweightKg: bodyweightOn(nutrition, date),
-            hunger,
-            phase: settings.phase,
-            habits,
-          }),
-        ),
-      });
+      days.push({ date, score: scoreOf(date) });
     }
     return reviewWeek(days);
-  }, [history, nutrition, habits, hunger, restDays, settings.scheduleOverrides, settings.phase, program]);
+  }, [scoreOf]);
 
   const sunday = new Date().getDay() === 0;
   const title = sunday ? "Your week" : "The last 7 days";
