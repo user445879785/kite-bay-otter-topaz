@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { notesReady } from "./notes-store";
 import { mirrorNotes, storedNotesVault, supportsNotesVault } from "./notes-vault";
 
 /** Mirrors the vault every minute while the app is open, if one is connected and allowed. */
@@ -12,6 +13,7 @@ export function useNotesVaultLoop() {
       if (!h) return;
       running = true;
       try {
+        await notesReady();
         await mirrorNotes(h);
       } catch (err) {
         console.warn("notes vault:", err);

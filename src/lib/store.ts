@@ -42,6 +42,7 @@ import { liveIsUntouched, withRescue } from "./live-guard";
 import { cleanSlot } from "./timeline";
 import { asGoals, type Goal } from "./life-goals";
 import { asNotes, type Note } from "./notes";
+import { conflictCopy } from "./notes-index";
 import { sessionBurn } from "./training-burn";
 import {
   defaultProgram, loadActiveId, loadPrograms, makeProgram, resolveActiveProgram, saveActiveId,
@@ -314,6 +315,8 @@ export interface SomaStore {
   notes: Note[];
   /** Adds or replaces notes, by path. */
   putNotes: (notes: Note[]) => void;
+  /** Keeps another device's version of a note that was changed on both, beside this one. */
+  keepConflict: (theirs: string) => void;
   removeNotes: (ids: string[]) => void;
   addGoal: (goal: Omit<Goal, "id" | "createdAt" | "done">) => string;
   patchGoal: (id: string, patch: Partial<Omit<Goal, "id">>) => void;
@@ -751,13 +754,24 @@ const somaStorage: PersistStorage<unknown> = {
  */
 const SAVE_EVERY_MS = 300;
 let pendingSave: unknown = null;
+/** Notes are in the database (lib/notes-store.ts), and out of the text saved here. */
+let notesApart = false;
+export const notesKeptApart = () => {
+  notesApart = true;
+};
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 function flushSave(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   if (pendingSave === null) return;
-  const value = pendingSave;
+  let value = pendingSave;
   pendingSave = null;
+  if (notesApart) {
+    const { state, version } = value as { state: Record<string, unknown>; version?: number };
+    const { notes: _notes, ...rest } = state;
+    void _notes;
+    value = { state: rest, version };
+  }
   try {
     localStorage.setItem(PERSIST_KEY, JSON.stringify(value));
   } catch {
@@ -1765,6 +1779,10 @@ export const useSoma = create<SomaStore>()(
         const byId = new Map(get().notes.map((n) => [n.id, n]));
         for (const n of notes) byId.set(n.id, n);
         set({ notes: [...byId.values()] });
+      },
+      keepConflict: (theirs) => {
+        const copy = conflictCopy(get().notes, theirs);
+        if (copy) get().putNotes([copy]);
       },
       removeNotes: (ids) => {
         if (!ids.length) return;

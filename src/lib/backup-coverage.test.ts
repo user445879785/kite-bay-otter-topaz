@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join as joinPath } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const join = (...parts: string[]) => joinPath(...parts).replaceAll("\\", "/");
 
 /**
  * Nothing may persist without being in a backup.
@@ -18,7 +21,7 @@ import { join } from "node:path";
  * next to it, not an accident.
  */
 
-const SRC = new URL("..", import.meta.url).pathname;
+const SRC = fileURLToPath(new URL("..", import.meta.url)).replaceAll("\\", "/");
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -51,6 +54,8 @@ const NOT_USER_DATA: Record<string, string> = {
   "soma-scan-assist": "scan camera/zoom/flash choices for THIS phone's lenses — a restored 3x on a phone without a telephoto would be wrong",
   "soma.tickWay": "which haptic path THIS phone plays — another phone may need a different one",
   "soma-ws-page": "which workstation page was last open on THIS computer",
+  "soma-notes-pending": "notes on their way into the database — a backup takes them from memory, where they already are",
+  "soma-notes-count": "how many notes THIS device's database should have, to notice when it was cleared",
   "soma-notes-last-mirror": "when THIS computer last mirrored its Obsidian folder — another device has its own folder, or none",
   "soma-ws-projects-view": "table or board, on THIS computer",
   "soma-sync-devices": "which app version each synced device last ran — refreshed by the next sync, and meaningless on a restored phone",
@@ -139,8 +144,8 @@ test("book files are the one deliberate hole in the backup, and it is written do
   const stores = [...photos.matchAll(/createObjectStore\(([A-Z_]+|"[a-z]+")/g)].map((m) => m[1]);
   assert.deepEqual(
     stores,
-    ["STORE", "SCAN_STORE", "BOOK_STORE", "EXERCISE_STORE", "VAULT_STORE"],
-    "a new object store: put it in the backup, or say here why it is out — exercise photos are user-picked pictures, deliberately like habit photos: not in the JSON backup; VAULT_STORE holds a FileSystemDirectoryHandle to a folder on THIS device's disk, which is not serialisable and would be meaningless on another device or browser profile anyway: deliberately not in the JSON backup",
+    ["STORE", "SCAN_STORE", "BOOK_STORE", "EXERCISE_STORE", "VAULT_STORE", "NOTE_STORE"],
+    "a new object store: put it in the backup, or say here why it is out — exercise photos are user-picked pictures, deliberately like habit photos: not in the JSON backup; VAULT_STORE holds a FileSystemDirectoryHandle to a folder on THIS device's disk, which is not serialisable and would be meaningless on another device or browser profile anyway: deliberately not in the JSON backup; NOTE_STORE is in it, as `notes`, which the app keeps in memory (lib/notes-store.ts)",
   );
 });
 

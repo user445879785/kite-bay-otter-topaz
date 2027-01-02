@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNotesVaultLoop } from "@/lib/use-notes-vault";
 import { Workstation } from "@/workstation/Workstation";
 import { useWorkstation } from "@/workstation/mode";
 import { SyncRunner } from "@/components/SyncRunner";
 import { MealReminderSync } from "@/components/MealReminderSync";
-import { Activity, BrainCircuit, CalendarDays, Check, Clock, CornerDownLeft, Download, Dumbbell, FolderKanban, LayoutGrid, LineChart, Pencil, Search, Settings as SettingsIcon, Target, TrendingUp, ScanFace, Utensils, Wallet } from "lucide-react";
+import { Activity, BrainCircuit, CalendarDays, Check, Clock, CornerDownLeft, Download, Dumbbell, FolderKanban, LayoutGrid, LineChart, NotebookPen, Pencil, Search, Settings as SettingsIcon, Target, TrendingUp, ScanFace, Utensils, Wallet } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { CalcBar } from "@/components/CalcBar";
 import { startHealthSync } from "@/lib/native/health-sync";
@@ -54,6 +54,7 @@ import { RoutineDock } from "@/components/RoutineDock";
 const TAB_META: Record<TabId, { label: string; icon: typeof Dumbbell }> = {
   mind: { label: "Mind", icon: BrainCircuit },
   projects: { label: "Projects", icon: FolderKanban },
+  notes: { label: "Notes", icon: NotebookPen },
   looks: { label: "Looks", icon: ScanFace },
   money: { label: "Money", icon: Wallet },
   dashboard: { label: "Home", icon: LayoutGrid },
@@ -66,6 +67,9 @@ const TAB_META: Record<TabId, { label: string; icon: typeof Dumbbell }> = {
   estimates: { label: "Ahead", icon: LineChart },
   settings: { label: "Setup", icon: SettingsIcon },
 };
+
+/** Loaded when opened: the editor is big, and the rest of the app does without it. */
+const NotesApp = lazy(() => import("@/components/notes/NotesApp").then((m) => ({ default: m.NotesApp })));
 
 const TABS = TAB_ORDER.map((id) => ({ id, ...TAB_META[id] }));
 
@@ -781,6 +785,7 @@ export function AppShell() {
         {tab === "mind" && <MindView />}
         {tab === "projects" && <ProjectsView />}
         {tab === "looks" && <LooksView />}
+        {tab === "notes" && <p className="py-10 text-center text-sm text-muted">Opening your notes…</p>}
         {tab === "workout" && <WorkoutView />}
         {tab === "nutrition" && <NutritionView />}
         {tab === "time" && <TimeView />}
@@ -857,6 +862,13 @@ export function AppShell() {
       {/* Below the header, not over it: at the very top a toast sat on the
           status bar and covered the header's own buttons, so the Undo in it
           and the Edit/Calendar under it fought for the same spot. */}
+      {/* Over everything, with bars of its own; outside <main>, whose entrance
+          animation would hold a fixed panel inside it. */}
+      {tab === "notes" && (
+        <Suspense fallback={null}>
+          <NotesApp onExit={() => setTab("dashboard")} />
+        </Suspense>
+      )}
       <CalcBar />
       <Toaster
         position="top-center"

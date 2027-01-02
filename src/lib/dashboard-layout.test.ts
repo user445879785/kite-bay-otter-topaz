@@ -256,6 +256,8 @@ test("every tab in the dock can be rearranged", () => {
   // pressed, which is worse than no button — so this fails at the moment the
   // dock and the registry disagree, rather than on someone's phone.
   for (const tab of TAB_ORDER) {
+    // Notes fills the screen with a layout of its own, and has no edit button.
+    if (tab === "notes") continue;
     assert.equal(isArrangeable(tab), true, `${tab} has no layout registered`);
   }
 });

@@ -11,6 +11,7 @@ export type TabId =
   // Left of the dashboard: the rest of what gets tracked.
   | "mind"
   | "projects"
+  | "notes"
   | "looks"
   | "money"
   // The middle, and where the app opens.

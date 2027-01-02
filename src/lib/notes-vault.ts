@@ -89,6 +89,28 @@ async function writeFile(root: FileSystemDirectoryHandle, path: string, text: st
   return (await fh.getFile()).lastModified;
 }
 
+/** Moves a file to the vault's .trash, the folder Obsidian uses. The copy is made, and read back, first. */
+async function trashFile(root: FileSystemDirectoryHandle, path: string): Promise<void> {
+  const parts = path.split("/");
+  const name = parts.pop()!;
+  let dir = root;
+  for (const part of parts) dir = await dir.getDirectoryHandle(part);
+  const text = await (await (await dir.getFileHandle(name)).getFile()).text();
+  const bin = await root.getDirectoryHandle(".trash", { create: true });
+  let to = name;
+  for (let i = 2; ; i++) {
+    try {
+      await bin.getFileHandle(to);
+      to = name.replace(/\.md$/i, ` ${i}.md`);
+    } catch {
+      break;
+    }
+  }
+  await writeFile(root, `.trash/${to}`, text);
+  if ((await (await (await bin.getFileHandle(to)).getFile()).text()) !== text) throw new Error(`Could not move ${path} to the trash.`);
+  await dir.removeEntry(name);
+}
+
 // ---------------------------------------------------------------- automations
 
 type State = ReturnType<typeof useSoma.getState>;
@@ -285,11 +307,14 @@ export async function mirrorNotes(root: FileSystemDirectoryHandle, now = new Dat
   for (const w of plan.write) wrote.push({ id: w.path, text: w.text, mtime: await writeFile(root, w.path, w.text) });
   store().putNotes([...plan.put, ...wrote]);
   store().removeNotes(plan.remove);
+  for (const path of plan.trash) await trashFile(root, path);
 
   // 2. Generated blocks (the page made if missing).
   const changed = new Map<string, string>();
   const textOf = (id: string) => changed.get(id) ?? store().notes.find((n) => n.id === id)?.text;
+  const gone = new Set(store().notes.filter((n) => n.gone).map((n) => n.id));
   for (const [path, block] of generatedNotes(store(), now)) {
+    if (gone.has(path)) continue;
     const cur = textOf(path);
     const title = `# ${path.split("/").pop()!.replace(/\.md$/, "")}\n\n`;
     const text = setSomaBlock(cur ?? title, block);
@@ -300,6 +325,7 @@ export async function mirrorNotes(root: FileSystemDirectoryHandle, now = new Dat
   let todos = 0;
   const today = getLocalDateKey(now);
   for (const n of store().notes) {
+    if (n.gone) continue;
     const text = textOf(n.id)!;
     const r = linkTasks(text, store().todos, () => `t${stamp.toString(36)}${Math.random().toString(36).slice(2, 7)}`);
     if (r.create.length || r.done.length) {

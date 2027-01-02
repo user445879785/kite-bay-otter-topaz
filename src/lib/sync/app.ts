@@ -1,6 +1,8 @@
 import { useSoma } from "@/lib/store";
 import { collectSideStores, restoreSideStores } from "@/lib/side-stores";
 import { getLocalDateKey } from "@/lib/soma/dates";
+import { mergeNote } from "@/lib/notes-index";
+import { notesReady } from "@/lib/notes-store";
 import { SyncEngine, trimHistory, type SyncHistoryEntry, type SyncMeta } from "./engine";
 import { sideChanged, sideFields, sideFromFields, SIDE_FIELDS, SYNC_SCHEMA, withDevice, type DeviceInfo } from "./side";
 
@@ -91,6 +93,13 @@ export const syncEngine = new SyncEngine({
     window.dispatchEvent(new Event("soma-sync-meta"));
   },
   fetch: (...a) => fetch(...a),
+  ready: notesReady,
+  merges: (key) => key.startsWith("notes#"),
+  merge: (_key, base, mine, theirs) => {
+    const r = mergeNote(base, mine, theirs);
+    if (r.copy) useSoma.getState().keepConflict(r.copy);
+    return r.value;
+  },
   loadHistory: () => {
     try {
       const raw = localStorage.getItem(HISTORY_KEY);

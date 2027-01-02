@@ -20,6 +20,8 @@ export const TAB_ORDER: TabId[] = [
   // about and working towards, which is the same side of the app as reading,
   // ideas and research — not the same side as the body.
   "projects",
+  // Written beside what it is about: thoughts and projects.
+  "notes",
   "looks",
   "money",
   "dashboard",

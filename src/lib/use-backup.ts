@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { buildBackup, saveBackupFile } from "@/lib/backup";
+import { notesReady } from "@/lib/notes-store";
 import { markBackedUp } from "@/lib/storage-health";
 import { useSoma } from "@/lib/store";
 
@@ -33,6 +34,7 @@ export function useBackupDownload(onSaved?: () => void): {
     try {
       // Without photos: they go to the vault folder as files, and with them
       // embedded the file ran to 30 MB.
+      await notesReady();
       const backup = await buildBackup(JSON.parse(exportJson()), { photos: false });
       const json = JSON.stringify(backup);
       const name = `soma-backup-${new Date().toISOString().slice(0, 10)}.json`;

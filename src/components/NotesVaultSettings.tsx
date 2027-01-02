@@ -16,7 +16,7 @@ export function NotesVaultSettings() {
   const [handle, setHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<string>("");
-  const count = useSoma((s) => s.notes.length);
+  const count = useSoma((s) => s.notes.reduce((n, x) => n + (x.gone ? 0 : 1), 0));
 
   useEffect(() => {
     void storedNotesVault().then(setHandle);

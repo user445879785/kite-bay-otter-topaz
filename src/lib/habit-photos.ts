@@ -16,13 +16,13 @@ import { pickFiles } from "./file-picker.ts";
 const DB_NAME = "soma-habit-photos";
 /**
  * v2 adds the scan store, v3 the book files, v4 the exercise photos, v5 the
- * vault folder handle. Object stores in the SAME database rather than
+ * vault folder handle, v6 the notes. Object stores in the SAME database rather than
  * databases of their own, deliberately: the backup coverage test asserts the
  * app opens exactly one IndexedDB, because a second one is a second thing to
  * remember at backup time and that is precisely how four localStorage keys
  * went missing from every backup for months.
  */
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 const STORE = "photos";
 /** Face and posture captures, as data URLs keyed by scan id. */
 const SCAN_STORE = "scans";
@@ -32,6 +32,8 @@ export const BOOK_STORE = "books";
 export const EXERCISE_STORE = "exercise-photos";
 /** The chosen vault-sync folder handle. See lib/vault-sync.ts. */
 export const VAULT_STORE = "vault";
+/** Notes, one row each. See lib/notes-store.ts. */
+export const NOTE_STORE = "notes";
 
 const THUMB_PX = 320;
 const DISPLAY_PX = 1080;
@@ -85,6 +87,9 @@ function open(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(VAULT_STORE)) {
         // Keyed externally, one row: there is only ever one chosen folder.
         db.createObjectStore(VAULT_STORE);
+      }
+      if (!db.objectStoreNames.contains(NOTE_STORE)) {
+        db.createObjectStore(NOTE_STORE, { keyPath: "id" });
       }
     };
     req.onsuccess = () => resolve(req.result);

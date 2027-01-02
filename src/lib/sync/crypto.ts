@@ -120,6 +120,8 @@ export interface Envelope {
   /** Milliseconds; the newest edit to a record wins. */
   t: number;
   device: string;
+  /** The version (its time and device) this one was written over, for records two devices' edits are merged in. */
+  b?: [number, string];
 }
 
 export async function seal(keys: SyncKeys, env: Envelope): Promise<string> {

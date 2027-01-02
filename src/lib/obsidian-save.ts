@@ -22,6 +22,7 @@ import { markBackedUp } from "./storage-health.ts";
 import { useSoma } from "./store.ts";
 import { getLocalDateKey } from "./soma/dates.ts";
 import { setSomaBlock } from "./notes.ts";
+import { notesReady } from "./notes-store.ts";
 import { pickNotesVault, storedNotesVault, supportsNotesVault } from "./notes-vault.ts";
 import { obsidianReportNote, obsidianReports, stem, BACKUP_DIR } from "./obsidian-reports.ts";
 import { isNativeVault, pickNativeVault, storedNativeVault } from "./native/vault-folder.ts";
@@ -80,6 +81,7 @@ export interface ObsidianSaveResult {
 }
 
 export async function saveToObsidian(root: FileSystemDirectoryHandle, now = new Date()): Promise<ObsidianSaveResult> {
+  await notesReady();
   const s = useSoma.getState();
 
   // The backup first: it is the part that matters if anything below fails.
@@ -106,6 +108,7 @@ export async function saveToObsidian(root: FileSystemDirectoryHandle, now = new 
  * Returns false when this device cannot share files.
  */
 export async function shareToObsidian(now = new Date()): Promise<{ shared: boolean; mb: string }> {
+  await notesReady();
   const s = useSoma.getState();
   const backup = await buildBackup(JSON.parse(s.exportJson()), { photos: false });
   const json = JSON.stringify(backup);

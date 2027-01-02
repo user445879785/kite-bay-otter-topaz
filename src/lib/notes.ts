@@ -14,8 +14,10 @@
  *     is written to the file;
  *   - a file with no note is new on this device, and is added; a note with no
  *     file is either new from another device (newer than the last mirror, so
- *     it is written) or a file deleted here (so the note goes too). Files are
- *     never deleted from the vault;
+ *     it is written) or a file deleted here (so the note goes too);
+ *   - a note put in the trash on any device stays in the list marked `gone`, so
+ *     the others hear of it and the file does not bring it back: the file goes
+ *     to the vault's .trash folder. Files are never deleted from the vault;
  *   - only Markdown is mirrored, nothing under .obsidian or .trash, and a note
  *     past MAX_NOTE_CHARS is left in the vault only — a pasted log is not a note.
  *
@@ -30,6 +32,8 @@ export interface Note {
   text: string;
   /** When it last changed, epoch ms: the file's time, or the edit's on another device. */
   mtime: number;
+  /** In the trash. The text stays, to put it back. */
+  gone?: true;
 }
 
 export const MAX_NOTE_CHARS = 200_000;
@@ -50,7 +54,7 @@ export function asNotes(raw: unknown): Note[] {
     const n = x as Record<string, unknown>;
     if (typeof n.id !== "string" || !isNotePath(n.id) || seen.has(n.id)) continue;
     seen.add(n.id);
-    out.push({ id: n.id, text: typeof n.text === "string" ? n.text : "", mtime: Number(n.mtime) || 0 });
+    out.push({ id: n.id, text: typeof n.text === "string" ? n.text : "", mtime: Number(n.mtime) || 0, ...(n.gone === true ? { gone: true as const } : {}) });
   }
   return out;
 }
@@ -68,6 +72,8 @@ export interface MirrorPlan {
   remove: string[];
   /** Files to write: notes changed elsewhere. */
   write: { path: string; text: string }[];
+  /** Files to move to the vault's .trash: their notes were put in the trash. */
+  trash: string[];
 }
 
 /**
@@ -77,7 +83,7 @@ export interface MirrorPlan {
  * written by the last pass is a little newer than the note it came from.
  */
 export function planMirror(files: readonly VaultFile[], notes: readonly Note[], lastRun: number): MirrorPlan {
-  const plan: MirrorPlan = { put: [], remove: [], write: [] };
+  const plan: MirrorPlan = { put: [], remove: [], write: [], trash: [] };
   const byId = new Map(notes.map((n) => [n.id, n]));
   const onDisk = new Set<string>();
   for (const f of files) {
@@ -86,13 +92,19 @@ export function planMirror(files: readonly VaultFile[], notes: readonly Note[], 
     const n = byId.get(f.path);
     if (!n) {
       plan.put.push({ id: f.path, text: f.text, mtime: f.modified });
+    } else if (n.gone) {
+      // Changed in the vault after it was thrown away: it is wanted after all.
+      if (f.modified > n.mtime + 1000) plan.put.push({ id: f.path, text: f.text, mtime: f.modified });
+      else plan.trash.push(f.path);
     } else if (n.text !== f.text) {
       if (n.mtime > f.modified + 1000) plan.write.push({ path: f.path, text: n.text });
       else plan.put.push({ id: f.path, text: f.text, mtime: Math.max(f.modified, n.mtime + 1) });
     }
   }
   for (const n of notes) {
-    if (onDisk.has(n.id)) continue;
+    if (onDisk.has(n.id) || n.gone) continue;
+    // Grown too long here: its file was passed over above, not deleted.
+    if (n.text.length > MAX_NOTE_CHARS) continue;
     if (lastRun === 0 || n.mtime > lastRun) plan.write.push({ path: n.id, text: n.text });
     else plan.remove.push(n.id);
   }

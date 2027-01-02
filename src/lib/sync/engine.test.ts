@@ -246,3 +246,78 @@ test("a mass deletion arriving from another device is not applied, and is undone
   await phone.engine.sync();
   assert.equal((phone.get().timeEntries as unknown[]).length, 40, "and sent them back out");
 });
+
+test("two edits to a note that cross on the way are both kept, on every device", async () => {
+  const server = memoryStorage();
+  const code = secretToCode(newSecret());
+  const lines = (v: string) => (JSON.parse(v) as { text: string }).text.split("\n");
+  const note = (text: string) => ({ notes: [{ id: "a.md", text }] });
+  const copies: string[] = [];
+  const merging = {
+    merges: (k: string) => k.startsWith("notes#"),
+    merge: (_: string, base: string | null, mine: string, theirs: string) => {
+      const [b, m, t] = [base && lines(base), lines(mine), lines(theirs)];
+      if (!b) return copies.push(theirs), mine;
+      return JSON.stringify({ id: "a.md", text: b.map((x, i) => (m[i] !== x ? m[i] : t[i])).join("\n") });
+    },
+  };
+  // Holds a device's push back until the other one has sent its own.
+  let gate: Promise<void> | null = null;
+  const mk = (initial: Record<string, unknown>, slow = false) => {
+    const d = device(server, initial);
+    const host = (d.engine as unknown as { host: SyncHost }).host;
+    Object.assign(host, merging);
+    const plain = host.fetch;
+    host.fetch = (async (u: RequestInfo | URL, i?: RequestInit) => {
+      if (slow && gate && String(u).endsWith("/v1/push")) await gate;
+      return plain(u, i);
+    }) as typeof fetch;
+    return d;
+  };
+  const a = mk(note("1\n2\n3"));
+  const b = mk({ notes: [] }, true);
+  await a.engine.enable(URL_, code, "create");
+  await b.engine.enable(URL_, code, "join");
+  await a.engine.sync();
+  await b.engine.sync();
+  for (let round = 0; round < 3; round++) {
+    const was = (a.get().notes as { text: string }[])[0]!.text.split("\n");
+    a.set({ ...a.get(), ...note([`A${round}`, was[1], was[2]].join("\n")) });
+    b.set({ ...b.get(), ...note([was[0], was[1], `B${round}`].join("\n")) });
+    let go = () => {};
+    gate = new Promise((r) => (go = r));
+    const late = b.engine.sync(); // has pulled, and waits to push over A's
+    await new Promise((r) => setTimeout(r, 20));
+    await a.engine.sync();
+    go();
+    gate = null;
+    await late;
+    for (let i = 0; i < 2; i++) {
+      await a.engine.sync();
+      await b.engine.sync();
+    }
+    assert.deepEqual(a.get().notes, note(`A${round}\n2\nB${round}`).notes);
+    assert.deepEqual(b.get().notes, a.get().notes);
+  }
+  assert.deepEqual(copies, []);
+});
+
+test("a record too big for the relay stays here and holds nothing else back", async () => {
+  const server = memoryStorage();
+  const code = secretToCode(newSecret());
+  const a = device(server, { notes: [{ id: "a.md", text: "short" }] });
+  const b = device(server, { notes: [] });
+  await a.engine.enable(URL_, code, "create");
+  await b.engine.enable(URL_, code, "join");
+  const big = { id: "big.md", text: "x".repeat(600_000) };
+  a.set({ notes: [{ id: "a.md", text: "changed" }, big] });
+  await a.engine.sync();
+  await b.engine.sync();
+  assert.match(a.engine.meta()?.lastError ?? "", /Too long to sync.*big\.md/);
+  assert.deepEqual(b.get().notes, [{ id: "a.md", text: "changed" }]);
+  a.set({ notes: [{ id: "a.md", text: "changed" }, { id: "big.md", text: "cut" }] });
+  await a.engine.sync();
+  await b.engine.sync();
+  assert.equal(a.engine.meta()?.lastError, undefined);
+  assert.equal((b.get().notes as unknown[]).length, 2);
+});

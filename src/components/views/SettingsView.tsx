@@ -32,6 +32,7 @@ import {
   looksLikeCsv, parseFoodCsv, rowToFood, toCsvUrl, type ParsedRow,
 } from "@/lib/food-import";
 import { DEFAULT_GOALS } from "@/lib/soma/data";
+import { notesReady } from "@/lib/notes-store";
 import { useActiveProgram, useSoma } from "@/lib/store";
 import { useBackupDownload } from "@/lib/use-backup";
 import { Sized, WidgetGrid } from "@/components/WidgetGrid";
@@ -165,6 +166,7 @@ export function SettingsView() {
     setPending({
       summary: result.summary,
       apply: async (mode: "merge" | "replace") => {
+        await notesReady();
         if (!importJson(JSON.stringify(result.backup.data), mode)) {
           toast.error("That backup could not be applied.");
           return;
@@ -220,6 +222,7 @@ export function SettingsView() {
           await restoreExercisePhotos(result.backup.exercisePhotos);
         }
       }
+      await notesReady();
       const backup = await buildBackup(JSON.parse(useSoma.getState().exportJson()));
       const { written, keptScanImages } = await writeVaultPhotos(handle, backup);
       await writeVaultFile(handle, JSON.stringify(stripPhotosForVault(backup, keptScanImages)));
